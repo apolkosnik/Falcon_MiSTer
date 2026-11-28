@@ -197,6 +197,10 @@ static void usb_find(void)
 		struct usbdevfs_ioctl disc = { .ifno = ifn, .ioctl_code = USBDEVFS_DISCONNECT };
 		ioctl(fd, USBDEVFS_IOCTL, &disc);                    /* a kernel driver, if one has it */
 		if (ioctl(fd, USBDEVFS_CLAIMINTERFACE, &ifn) < 0) { close(fd); continue; }
+		/* SET_INTERFACE, as usblp does: a PL2305 cable stalls its bulk endpoint until it has had one.
+		   Alternate setting 0 is the one-way protocol; on the two-way one that cable's writes time out. */
+		struct usbdevfs_setinterface si = { .interface = ifn, .altsetting = 0 };
+		ioctl(fd, USBDEVFS_SETINTERFACE, &si);
 		usb_fd = fd; usb_if = ifn; usb_ep = ep;
 		if (verbose) fprintf(stderr, "falcon_lpt: USB printer %s interface %d endpoint %02x\n", node, ifn, ep);
 	}
@@ -222,15 +226,39 @@ static int usb_ready(void)
 	return (st & 0x38) == 0x18;
 }
 
+/* Up to 256 bytes to the printer, and how many it took.  A printer takes bytes at the
+   speed it prints once its buffer is full, so a transfer is given 200 ms (the heartbeat
+   must go on) and then cancelled: the URB says how much of it had gone, which the
+   USBDEVFS_BULK call does not after a timeout. */
 static int usb_put(const uint8_t *p, int n)
 {
-	struct usbdevfs_bulktransfer b = { .ep = usb_ep, .len = n, .timeout = 1000, .data = (void *)p };
-	int w = ioctl(usb_fd, USBDEVFS_BULK, &b);
-	if (w < 0) {
+	struct usbdevfs_urb u, *r = NULL;
+	memset(&u, 0, sizeof u);
+	u.type = USBDEVFS_URB_TYPE_BULK;
+	u.endpoint = usb_ep;
+	u.buffer = (void *)p;
+	u.buffer_length = n > 256 ? 256 : n;
+	if (ioctl(usb_fd, USBDEVFS_SUBMITURB, &u) < 0) {
 		if (errno == ENODEV || errno == ESHUTDOWN) usb_drop();
+		else if (verbose > 1) perror("falcon_lpt: USB submit");
 		return 0;
 	}
-	return w;
+	for (int ms = 0; ; ms += 2) {
+		if (ioctl(usb_fd, USBDEVFS_REAPURBNDELAY, &r) == 0) break;
+		if (errno == ENODEV) { usb_drop(); return 0; }
+		if (ms >= 200) {
+			ioctl(usb_fd, USBDEVFS_DISCARDURB, &u);
+			if (ioctl(usb_fd, USBDEVFS_REAPURB, &r) < 0) { usb_drop(); return 0; }
+			break;
+		}
+		usleep(2000);
+	}
+	if (u.status == -EPIPE) {                               /* a stalled endpoint: clear it and try again later */
+		unsigned ep = usb_ep;
+		ioctl(usb_fd, USBDEVFS_CLEAR_HALT, &ep);
+		if (verbose) fprintf(stderr, "falcon_lpt: the USB endpoint stalled\n");
+	}
+	return u.actual_length;
 }
 
 int main(int argc, char **argv)
