@@ -19,8 +19,10 @@
  *   - a file a job in DIR (-o, default /media/fat/printer): print-YYYYMMDD-HHMMSS.prn.
  * A job ends after -t SECONDS (default 5) without a byte.
  *
- *   falcon_lpt [-o DIR] [-n ADDRESS[:PORT]] [-t SECONDS] [-U] [-c CPU] [-v]
+ *   falcon_lpt [-o DIR] [-n ADDRESS[:PORT]] [-t SECONDS] [-U] [-c CPU] [-k] [-v]
  *     -U           do not look for a USB printer
+ *     -k           keep a copy in DIR of what a USB printer was sent
+ *   falcon_lpt -f FILE              send FILE to the USB printer and stop (testing a cable)
  *   falcon_lpt -m FILE ...          map FILE instead of /dev/mem (testing)
  */
 #define _GNU_SOURCE
@@ -58,8 +60,17 @@ static volatile uint8_t *mb;
 static int verbose;
 static volatile sig_atomic_t quit;
 
-static unsigned rd16(unsigned o) { return mb[o] << 8 | mb[o + 1]; }
-static void wr16(unsigned o, unsigned v) { mb[o] = v >> 8; mb[o + 1] = v; }
+/* A word the core may be writing: one 16-bit load, taken twice until both agree.  Read a byte
+   at a time, HEAD going $01FF -> $0200 could be seen as $0100, which looked like a ring that
+   was not ours and threw away what was waiting in it. */
+static unsigned rd16(unsigned o)
+{
+	for (;;) {
+		uint16_t a = *(volatile uint16_t *)(mb + o), b = *(volatile uint16_t *)(mb + o);
+		if (a == b) return (a & 0xff) << 8 | a >> 8;
+	}
+}
+static void wr16(unsigned o, unsigned v) { *(volatile uint16_t *)(mb + o) = (v & 0xff) << 8 | (v >> 8 & 0xff); }  /* one store: the core reads it as a word */
 static void on_signal(int s) { (void)s; quit = 1; }
 
 static double now(void)
@@ -197,19 +208,26 @@ static void usb_find(void)
 		struct usbdevfs_ioctl disc = { .ifno = ifn, .ioctl_code = USBDEVFS_DISCONNECT };
 		ioctl(fd, USBDEVFS_IOCTL, &disc);                    /* a kernel driver, if one has it */
 		if (ioctl(fd, USBDEVFS_CLAIMINTERFACE, &ifn) < 0) { close(fd); continue; }
+		/* SET_INTERFACE, as usblp does: a PL2305 cable stalls its bulk endpoint until it has had one.
+		   Alternate setting 0 is the one-way protocol; on the two-way one that cable's writes time out. */
+		struct usbdevfs_setinterface si = { .interface = ifn, .altsetting = 0 };
+		ioctl(fd, USBDEVFS_SETINTERFACE, &si);
 		usb_fd = fd; usb_if = ifn; usb_ep = ep;
 		if (verbose) fprintf(stderr, "falcon_lpt: USB printer %s interface %d endpoint %02x\n", node, ifn, ep);
 	}
 	closedir(d);
 }
 
+static int usb_out;                                     /* a transfer is with the printer */
 static void usb_drop(void)
 {
+	usb_out = 0;
 	if (usb_fd >= 0) { close(usb_fd); usb_fd = -1; if (verbose) fprintf(stderr, "falcon_lpt: USB printer gone\n"); }
 }
 
 /* GET_PORT_STATUS: bit 5 paper empty, bit 4 selected, bit 3 no error.  A device that
    does not answer is taken as ready. */
+static int usb_status = 0x18;
 static int usb_ready(void)
 {
 	uint8_t st = 0x18;
@@ -219,27 +237,57 @@ static int usb_ready(void)
 		if (errno == ENODEV) { usb_drop(); return 0; }
 		return 1;
 	}
+	usb_status = st;
 	return (st & 0x38) == 0x18;
 }
 
+/* Up to 256 bytes to the printer, and how many it took.  A printer takes bytes at the
+   speed it prints once its buffer is full, so a transfer can stay out for seconds: it is
+   left out (the heartbeat must go on) and 0 is returned until it completes.  It is never
+   cancelled: a cancelled transfer's count cannot be trusted (seen with dwc2 and a
+   PL2305: bytes missing on paper), and neither can USBDEVFS_BULK's after a timeout. */
+static struct usbdevfs_urb usb_urb;
+static uint8_t usb_buf[256];
 static int usb_put(const uint8_t *p, int n)
 {
-	struct usbdevfs_bulktransfer b = { .ep = usb_ep, .len = n, .timeout = 1000, .data = (void *)p };
-	int w = ioctl(usb_fd, USBDEVFS_BULK, &b);
-	if (w < 0) {
-		if (errno == ENODEV || errno == ESHUTDOWN) usb_drop();
-		return 0;
+	struct usbdevfs_urb *r = NULL;
+	if (!usb_out) {
+		memset(&usb_urb, 0, sizeof usb_urb);
+		usb_urb.type = USBDEVFS_URB_TYPE_BULK;
+		usb_urb.endpoint = usb_ep;
+		usb_urb.buffer = usb_buf;
+		usb_urb.buffer_length = n > (int)sizeof usb_buf ? (int)sizeof usb_buf : n;
+		memcpy(usb_buf, p, usb_urb.buffer_length);
+		if (ioctl(usb_fd, USBDEVFS_SUBMITURB, &usb_urb) < 0) {
+			if (errno == ENODEV || errno == ESHUTDOWN) usb_drop();
+			else if (verbose > 1) perror("falcon_lpt: USB submit");
+			return 0;
+		}
+		usb_out = 1;
 	}
-	return w;
+	for (int ms = 0; ; ms += 2) {
+		if (ioctl(usb_fd, USBDEVFS_REAPURBNDELAY, &r) == 0) break;
+		if (errno == ENODEV) { usb_out = 0; usb_drop(); return 0; }
+		if (ms >= 50) return 0;
+		usleep(2000);
+	}
+	usb_out = 0;
+	if (usb_urb.status == -EPIPE) {                         /* a stalled endpoint: clear it and try again later */
+		unsigned ep = usb_ep;
+		ioctl(usb_fd, USBDEVFS_CLEAR_HALT, &ep);
+		if (verbose) fprintf(stderr, "falcon_lpt: the USB endpoint stalled\n");
+	}
+	return usb_urb.actual_length;
 }
 
 int main(int argc, char **argv)
 {
 	const char *memfile = NULL;
-	int c, cpu = -1, use_usb = 1;
+	int c, cpu = -1, use_usb = 1, keep = 0, was_ready = 1;
+	const char *sendfile = NULL;
 	double idle = 5;
 
-	while ((c = getopt(argc, argv, "o:n:t:Uc:m:v")) != -1) {
+	while ((c = getopt(argc, argv, "o:n:t:Uc:m:kvf:")) != -1) {
 		switch (c) {
 		case 'o': outdir = optarg; break;
 		case 'n': {
@@ -252,11 +300,34 @@ int main(int argc, char **argv)
 		case 'U': use_usb = 0; break;
 		case 'c': cpu = atoi(optarg); break;
 		case 'm': memfile = optarg; break;
+		case 'k': keep = 1; break;
+		case 'f': sendfile = optarg; break;
 		case 'v': verbose++; break;
 		default:
-			fprintf(stderr, "usage: falcon_lpt [-o DIR] [-n ADDRESS[:PORT]] [-t SECONDS] [-U] [-c CPU] [-m FILE] [-v]\n");
+			fprintf(stderr, "usage: falcon_lpt [-o DIR] [-n ADDRESS[:PORT]] [-t SECONDS] [-U] [-c CPU] [-m FILE] [-k] [-f FILE] [-v]\n");
 			return 2;
 		}
+	}
+	if (sendfile) {
+		static uint8_t fb[1 << 20];
+		FILE *f = fopen(sendfile, "rb");
+		if (!f) { perror(sendfile); return 1; }
+		int len = fread(fb, 1, sizeof fb, f), at = 0, urbs = 0, slow = 0;
+		fclose(f);
+		usb_find();
+		if (usb_fd < 0) { fprintf(stderr, "falcon_lpt: no USB printer\n"); return 1; }
+		double t0 = now(), st = 0, sub = now();
+		while (at < len && usb_fd >= 0) {
+			double t = now();
+			if (t - st >= 0.25) { st = t; int r = usb_ready(); if (r != was_ready) fprintf(stderr, "at %d: %s (status %02x)\n", at, r ? "ready" : "not ready", usb_status); was_ready = r; }
+			int was_out = usb_out;
+			if (!was_out) sub = t;
+			int w = usb_put(fb + at, len - at);
+			if (!usb_out) { urbs++; if (now() - sub > 0.2) slow++; if (usb_urb.status || w != (int)usb_urb.buffer_length) fprintf(stderr, "at %d: transfer of %d took %d, status %d\n", at, usb_urb.buffer_length, w, usb_urb.status); }
+			at += w;
+		}
+		fprintf(stderr, "falcon_lpt: %d of %d bytes in %.1f s, %d transfers, %d slower than 0.2 s\n", at, len, now() - t0, urbs, slow);
+		return 0;
 	}
 	if (cpu >= 0) {
 		cpu_set_t set;
@@ -297,11 +368,14 @@ int main(int argc, char **argv)
 			stat = t;
 			ready = usb_ready();
 			wr16(STATUS, !ready);
+			if (verbose && ready != was_ready) fprintf(stderr, "falcon_lpt: the printer is %s (status %02x)\n", ready ? "ready" : "not ready", usb_status);
+			was_ready = ready;
 		}
 		if (usb_fd < 0 && !ready) { ready = 1; wr16(STATUS, 0); }
 
 		unsigned n = (rd16(HEAD) - tail) & 0xffff;
 		if (n > RING_N) {                                   /* not a ring of ours: start over */
+			if (verbose) fprintf(stderr, "falcon_lpt: HEAD %04x with TAIL %04x: starting over\n", rd16(HEAD), tail);
 			tail = rd16(HEAD);
 			wr16(TAIL, tail);
 			n = 0;
@@ -312,9 +386,14 @@ int main(int argc, char **argv)
 			if (!job) to = usb_fd >= 0 ? TO_USB : net_host[0] ? TO_NET : TO_FILE;
 			int w = 0;
 			switch (to) {
-			case TO_USB: w = usb_fd >= 0 ? (ready ? usb_put(buf, n) : 0) : -1; break;
+			case TO_USB:
+				w = usb_fd >= 0 ? (ready || usb_out ? usb_put(buf, n) : 0) : -1;
+				if (keep && w > 0) file_put(buf, w);        /* -k: a copy of what the printer was sent */
+				break;
 			case TO_NET: w = net_put(buf, n); break;
-			default:     w = file_put(buf, n); break;
+			default:
+				w = file_put(buf, n);
+				break;
 			}
 			if (w < 0) {                                    /* the cable was pulled: the rest goes elsewhere */
 				job = 0;
