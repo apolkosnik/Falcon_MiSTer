@@ -51,8 +51,10 @@ assign tt_duo_inv = duo_inv;
 // the palette shadow: 256 x 12
 (* ramstyle = "M10K, no_rw_check" *) reg [11:0] pal [0:255];
 reg  [11:0] pal_q;
-reg   [7:0] pal_ra;
-always @(posedge clk) pal_q <= pal[pal_ra];
+// read on the strobe's own clock, so the word is out when the second clock uses it (read
+// through a registered address it came a clock late: every read, and the kept half of a
+// byte write, was the entry of the palette access before)
+always @(posedge clk) pal_q <= pal[ent];
 always @(posedge clk) if (tt_pal_we) pal[tt_pal_wa] <= tt_pal_wd;
 
 wire [10:0] off = {bus_addr, 1'b0};                 // offset from $FF8000
@@ -97,7 +99,7 @@ always @(posedge clk) begin
 			end
 		end else if (bus_stb && bus_cs) begin
 			if (is_stp || is_ttp) begin
-				ph <= 1; pal_ra <= ent; a_ent <= ent; a_st <= is_stp;
+				ph <= 1; a_ent <= ent; a_st <= is_stp;
 				a_we <= bus_we; a_u <= bus_uds; a_l <= bus_lds; a_din <= bus_din;
 			end else begin
 				bus_ack <= 1;
