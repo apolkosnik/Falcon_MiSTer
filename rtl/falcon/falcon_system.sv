@@ -594,25 +594,30 @@ wire        net_req, net_we, net_ack;
 wire [23:1] net_addr;
 wire [15:0] net_wdata;
 wire        lpt_req, lpt_we, lpt_ack;
+wire        slm_req, slm_we, slm_ack;
+wire [23:1] slm_addr;
+wire [15:0] slm_wdata;
 wire [23:1] lpt_addr;
 wire [15:0] lpt_wdata;
-reg         d3_busy = 1'b0, d3_net = 1'b0, d3_lpt = 1'b0;
+reg         d3_busy = 1'b0, d3_net = 1'b0, d3_lpt = 1'b0, d3_slm = 1'b0;
 always @(posedge clk) begin
 	if (por) d3_busy <= 1'b0;
 	else if (!d3_busy) begin
-		if (p3_req) begin d3_busy <= 1'b1; d3_net <= 1'b0; d3_lpt <= 1'b0; end
-		else if (net_req) begin d3_busy <= 1'b1; d3_net <= 1'b1; d3_lpt <= 1'b0; end
-		else if (lpt_req) begin d3_busy <= 1'b1; d3_net <= 1'b0; d3_lpt <= 1'b1; end
+		if (p3_req) begin d3_busy <= 1'b1; d3_net <= 1'b0; d3_lpt <= 1'b0; d3_slm <= 1'b0; end
+		else if (net_req) begin d3_busy <= 1'b1; d3_net <= 1'b1; d3_lpt <= 1'b0; d3_slm <= 1'b0; end
+		else if (lpt_req) begin d3_busy <= 1'b1; d3_net <= 1'b0; d3_lpt <= 1'b1; d3_slm <= 1'b0; end
+		else if (slm_req) begin d3_busy <= 1'b1; d3_net <= 1'b0; d3_lpt <= 1'b0; d3_slm <= 1'b1; end
 	end else if (d3_ack) d3_busy <= 1'b0;
 end
-assign d3_req   = d3_busy & (d3_lpt ? lpt_req : d3_net ? net_req : p3_req);
-assign d3_we    = d3_lpt ? lpt_we : d3_net ? net_we : p3_we;
-assign d3_addr  = d3_lpt ? lpt_addr : d3_net ? net_addr : p3_addr;
-assign d3_be    = (d3_lpt | d3_net) ? 2'b11 : p3_be;
-assign d3_wdata = d3_lpt ? lpt_wdata : d3_net ? net_wdata : p3_wdata;
-assign p3_ack   = d3_ack & ~d3_net & ~d3_lpt;
+assign d3_req   = d3_busy & (d3_slm ? slm_req : d3_lpt ? lpt_req : d3_net ? net_req : p3_req);
+assign d3_we    = d3_slm ? slm_we : d3_lpt ? lpt_we : d3_net ? net_we : p3_we;
+assign d3_addr  = d3_slm ? slm_addr : d3_lpt ? lpt_addr : d3_net ? net_addr : p3_addr;
+assign d3_be    = (d3_slm | d3_lpt | d3_net) ? 2'b11 : p3_be;
+assign d3_wdata = d3_slm ? slm_wdata : d3_lpt ? lpt_wdata : d3_net ? net_wdata : p3_wdata;
+assign p3_ack   = d3_ack & ~d3_net & ~d3_lpt & ~d3_slm;
 assign net_ack  = d3_ack & d3_net;
 assign lpt_ack  = d3_ack & d3_lpt;
+assign slm_ack  = d3_ack & d3_slm;
 
 `ifdef FALCON_MBOX_TEST
 falcon_mbox_test #(.CLK_HZ(CLK_HZ)) mbox_test
@@ -1092,6 +1097,8 @@ assign sd_buff_din[2] = 0; assign sd_buff_din[3] = 0;
 
 `ifndef FALCON_NO_FDC
 // ---- FDC + DMA ----
+wire       slm_sel, slm_irq_set, slm_irq_clr, slm_pull_req, f_dma_out;
+wire [7:0] slm_rdata;
 wire        f_hdc_acc, f_hdc_we, hdc_irq_set, hdc_irq_clr, scsi_led;
 wire  [5:0] scsi_blk_cnt;
 assign sd_blk_cnt[0] = 6'd0; assign sd_blk_cnt[1] = 6'd0; assign sd_blk_cnt[2] = ide_blk_cnt; assign sd_blk_cnt[3] = ide_blk_cnt;
@@ -1113,10 +1120,23 @@ falcon_fdc #(.CLK_HZ(CLK_HZ), .EXT_SCSI(1)) fdc
 	.sd_buff_din0(sd_buff_din[0]), .sd_buff_din1(sd_buff_din[1]), .sd_buff_wr(sd_buff_wr),
 	.led(fdd_led),
 	.hdc_acc(f_hdc_acc), .hdc_we(f_hdc_we), .hdc_rs(f_hdc_rs), .hdc_wdata(f_hdc_wdata),
-	.hdc_rdata(tt_mode ? 8'hFF : hdc_rdata), .hdc_irq_set(hdc_irq_set & !tt_mode), .hdc_irq_clr(hdc_irq_clr & !tt_mode),
+	.hdc_rdata(tt_mode ? (slm_sel ? slm_rdata : 8'hFF) : hdc_rdata),
+	.hdc_irq_set(tt_mode ? slm_irq_set : hdc_irq_set), .hdc_irq_clr(tt_mode ? slm_irq_clr : hdc_irq_clr),
 	.hdc_push_req(hdc_push_req & !tt_mode), .hdc_push_byte(hdc_push_byte), .hdc_push_ack(f_push_ack),
-	.hdc_pull_req(hdc_pull_req & !tt_mode), .hdc_pull_byte(f_pull_byte), .hdc_pull_ack(f_pull_ack),
-	.hdc_flush(hdc_flush & !tt_mode)
+	.hdc_pull_req(tt_mode ? slm_pull_req : hdc_pull_req), .hdc_pull_byte(f_pull_byte), .hdc_pull_ack(f_pull_ack),
+	.hdc_flush(hdc_flush & !tt_mode), .hdc_dma_out(f_dma_out)
+);
+
+// ---- TT: the ACSI port behind the ST DMA chip, with an SLM laser printer at ID 7 while
+// the HPS program for it runs (falcon_slm); nothing there otherwise ----
+falcon_slm #(.CLK_HZ(CLK_HZ)) slm
+(
+	.clk(clk), .por(por), .reset(dev_reset), .enable(tt_mode), .id(3'd7),
+	.acc(f_hdc_acc), .we(f_hdc_we), .a1(f_hdc_rs[1]), .wdata(f_hdc_wdata),
+	.rdata(slm_rdata), .selected(slm_sel), .irq_set(slm_irq_set), .irq_clr(slm_irq_clr),
+	.pull_req(slm_pull_req), .pull_byte(f_pull_byte), .pull_ack(f_pull_ack & tt_mode), .dma_run(f_dma_out),
+	.m_req(slm_req), .m_we(slm_we), .m_addr(slm_addr), .m_wdata(slm_wdata),
+	.m_rdata(d3_rdata), .m_ack(slm_ack)
 );
 
 // ---- TT: the 5380 at $FFFF8781-$FFFF878F (register n at 2n+1) with its own DMA at
