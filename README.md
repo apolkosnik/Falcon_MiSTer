@@ -33,6 +33,7 @@ frame.  The complete core fits (92% of the logic) and meets timing at 32 MHz.
 | DSP56001 | `rtl/falcon/dsp` | 16 MIPS, 32K words, host port, SSI; matches Hatari instruction by instruction and cycle by cycle |
 | DMA sound, crossbar, codec | `falcon_crossbar` | play/record, multi-track, DSP links incl. handshake mode |
 | Printer port | `falcon_lpt`, `tools/falcon_lpt` | output side: each strobed byte to a program on the ARM, which prints it (USB, network) or files it |
+| ACSI laser printer (TT030) | `falcon_slm`, `tools/falcon_slm` | an Atari SLM804 at ACSI ID 7 behind the ST DMA chip: each page to a program on the ARM, which prints it (CUPS, PCL) or files it |
 | YM2149 | `falcon_psg` | Hatari's volume table |
 | Audio input | `falcon_audio_adc` | MiSTer ADC channels 0/1 to the Falcon microphone inputs |
 | MFP 68901 | `falcon_mfp*` | timers, interrupts, USART (MiSTer UART) |
@@ -103,6 +104,23 @@ understand what the Atari program sends.  Without the program the machine sees
 a printer that is switched off, as before.  Output only: nothing is read back
 through the port.  Bench: `tb/lpt/run.sh`; `tb/lpt/lpttest.s` prints a known
 text through the BIOS.
+
+### Laser printer (TT030)
+
+The TT030 has an Atari SLM804 laser printer on its ACSI port, at ID 7, while the
+program `tools/falcon_slm` runs on the MiSTer's Linux side; without it the port
+is empty.  The SLM has no memory of its own: the machine draws the page (Atari's
+`SLM.SYS` under GDOS, or Calamus's SLM804 driver, at 300 dpi) and the printer
+takes it by DMA as the paper moves.  Build the program with `tools/falcon_slm/build.sh`, copy `falcon_slm` to
+`/media/fat/` and start it before the core:
+
+    /media/fat/falcon_slm -o /media/fat/printer &                        # a .pbm image a page
+    /media/fat/falcon_slm -i ipp://192.168.1.60:631/printers/laser &     # a CUPS queue, as a PDF
+    /media/fat/falcon_slm -n 192.168.1.50 &                              # a PCL printer's raw port (9100)
+
+`-p WIDTHxLINES` sets the page the printer reports (2400x3300, 8 x 11 inches);
+the driver draws what it is told.  Other ACSI IDs stay empty: hard disks are on
+the SCSI port.  Bench: `tb/slm/run.sh`.
 
 ### Configuration menu
 
