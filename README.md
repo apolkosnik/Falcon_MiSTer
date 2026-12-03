@@ -95,11 +95,14 @@ start it while the core runs:
 
     /media/fat/falcon_lpt &                     # a file a print job in /media/fat/printer
     /media/fat/falcon_lpt -n 192.168.1.50 &     # a network printer's raw port (9100)
+    /media/fat/falcon_lpt -i ipp://192.168.1.60:631/printers/laser &   # a CUPS queue
 
 With a USB printer or a USB-to-parallel cable plugged into the MiSTer the
 bytes go there instead, and the printer's own paper-out, off-line and error
 lines hold BUSY.  The bytes are passed on as they are: the printer has to
-understand what the Atari program sends.  Without the program the machine sees
+understand what the Atari program sends.  A CUPS queue (`-i`, an IPv4 address)
+gets each job whole once it has ended: PostScript and plain text CUPS prints
+on any printer; anything else (ESC/P, PCL) it passes on as it is.  Without the program the machine sees
 a printer that is switched off, as before.  Output only: nothing is read back
 through the port.  Bench: `tb/lpt/run.sh`; `tb/lpt/lpttest.s` prints a known
 text through the BIOS.

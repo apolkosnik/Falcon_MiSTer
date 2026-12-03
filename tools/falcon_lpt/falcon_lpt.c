@@ -14,12 +14,17 @@
  *   - a USB printer or USB-to-parallel cable (USB class 7), driven through usbfs: the
  *     MiSTer kernel has no usblp.  Its status byte (paper out, off line, error) holds
  *     the core's BUSY high;
+ *   - -i ipp://ADDRESS[:PORT]/printers/NAME: a CUPS queue (IPP Print-Job), a job at a
+ *     time once it has ended.  CUPS is left to tell what the job is (PostScript, PDF,
+ *     text: it prints those on any printer); what it does not know (ESC/P, PCL) is sent
+ *     again as raw data, for a printer that speaks what the machine's driver wrote;
  *   - -n ADDRESS[:PORT]: a network printer's raw port (9100) at an IPv4 address, one
  *     connection a job;
  *   - a file a job in DIR (-o, default /media/fat/printer): print-YYYYMMDD-HHMMSS.prn.
  * A job ends after -t SECONDS (default 5) without a byte.
  *
- *   falcon_lpt [-o DIR] [-n ADDRESS[:PORT]] [-t SECONDS] [-U] [-c CPU] [-k] [-v]
+ *   falcon_lpt [-o DIR] [-i ipp://...] [-n ADDRESS[:PORT]] [-t SECONDS] [-U] [-c CPU] [-k] [-v]
+ *     -u USER      the name on a CUPS job (default atari)
  *     -U           do not look for a USB printer
  *     -k           keep a copy in DIR of what a USB printer was sent
  *   falcon_lpt -f FILE              send FILE to the USB printer and stop (testing a cable)
@@ -140,6 +145,114 @@ static int net_put(const uint8_t *p, int n)
 static void net_end(void)
 {
 	if (net_fd >= 0) { shutdown(net_fd, SHUT_WR); close(net_fd); net_fd = -1; }
+}
+
+/* a CUPS queue: the job is kept until it ends, then sent as one IPP Print-Job (RFC 8011) by a
+   child, so that the ring is served meanwhile */
+static const char *ipp_uri, *ipp_user = "atari";
+static uint8_t *ipp_job;
+static size_t ipp_n, ipp_cap;
+
+static int ipp_put(const uint8_t *p, int n)
+{
+	if (ipp_n + n > ipp_cap) {
+		size_t cap = (ipp_n + n) * 2 + 65536;
+		uint8_t *q = realloc(ipp_job, cap);
+		if (!q) return 0;                               /* no memory: the machine waits */
+		ipp_job = q; ipp_cap = cap;
+	}
+	memcpy(ipp_job + ipp_n, p, n);
+	ipp_n += n;
+	return n;
+}
+
+static uint8_t *ipp_attr(uint8_t *b, int tag, const char *name, const char *val)
+{
+	size_t nl = strlen(name), vl = strlen(val);
+	*b++ = tag; *b++ = nl >> 8; *b++ = nl; memcpy(b, name, nl); b += nl;
+	*b++ = vl >> 8; *b++ = vl; memcpy(b, val, vl);
+	return b + vl;
+}
+static int send_all(int fd, const uint8_t *p, size_t n)
+{
+	while (n) {
+		ssize_t w = send(fd, p, n, MSG_NOSIGNAL);
+		if (w < 0) { if (errno == EINTR) continue; return -1; }
+		p += w; n -= w;
+	}
+	return 0;
+}
+/* one Print-Job; the IPP status, or -1 when there was no answer to read */
+static int ipp_send(const char *format)
+{
+	char host[256], path[512] = "/", name[64];
+	static uint8_t r[2048], a[4096];
+	const char *p = strstr(ipp_uri, "://");
+	if (!p || strlen(ipp_uri) > 500) { fprintf(stderr, "falcon_lpt: %s is not an ipp:// address\n", ipp_uri); return -1; }
+	p += 3;
+	const char *sl = strchr(p, '/');
+	snprintf(host, sizeof host, "%.*s", (int)(sl ? sl - p : (long)strlen(p)), p);
+	if (sl) snprintf(path, sizeof path, "%s", sl);
+	int port = 631;
+	char *c = strrchr(host, ':');
+	if (c) { *c = 0; port = atoi(c + 1); }
+	struct sockaddr_in sa = { .sin_family = AF_INET, .sin_port = htons(port) };
+	if (inet_pton(AF_INET, host, &sa.sin_addr) != 1) { fprintf(stderr, "falcon_lpt: %s is not an IPv4 address\n", host); return -1; }
+
+	static const uint8_t head[] = { 1, 1, 0x00, 0x02, 0, 0, 0, 1, 0x01 };   /* IPP 1.1, Print-Job, request 1, operation attributes */
+	time_t t = time(NULL);
+	strftime(name, sizeof name, "Atari print %Y-%m-%d %H:%M:%S", localtime(&t));
+	uint8_t *b = r;
+	memcpy(b, head, sizeof head); b += sizeof head;
+	b = ipp_attr(b, 0x47, "attributes-charset", "utf-8");
+	b = ipp_attr(b, 0x48, "attributes-natural-language", "en");
+	b = ipp_attr(b, 0x45, "printer-uri", ipp_uri);
+	b = ipp_attr(b, 0x42, "requesting-user-name", ipp_user);
+	b = ipp_attr(b, 0x42, "job-name", name);
+	b = ipp_attr(b, 0x49, "document-format", format);
+	*b++ = 0x03;
+	char h[1024];
+	int hn = snprintf(h, sizeof h, "POST %s HTTP/1.1\r\nHost: %s:%d\r\nContent-Type: application/ipp\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",
+	                  path, host, port, (size_t)(b - r) + ipp_n);
+
+	int fd = socket(AF_INET, SOCK_STREAM, 0), st = -1;
+	if (fd < 0 || connect(fd, (struct sockaddr *)&sa, sizeof sa)) { fprintf(stderr, "falcon_lpt: %s: %s\n", ipp_uri, strerror(errno)); if (fd >= 0) close(fd); return -1; }
+	if (send_all(fd, (uint8_t *)h, hn) || send_all(fd, r, b - r) || send_all(fd, ipp_job, ipp_n))
+		fprintf(stderr, "falcon_lpt: %s: %s\n", ipp_uri, strerror(errno));
+	else {
+		/* the answer: an HTTP status, and after the blank line the IPP status in bytes 2-3 */
+		size_t n = 0;
+		ssize_t k;
+		while (n < sizeof a - 1 && (k = read(fd, a + n, sizeof a - 1 - n)) > 0) n += k;
+		a[n] = 0;
+		char *body = strstr((char *)a, "\r\n\r\n");
+		int http = n > 12 ? atoi((char *)a + 9) : 0;
+		if (http == 100 && body) {                      /* 100 Continue, then the real answer */
+			char *nx = strstr(body + 4, "HTTP/");
+			if (nx) { http = atoi(nx + 9); body = strstr(nx, "\r\n\r\n"); }
+		}
+		if (http != 200 || !body || (size_t)(body + 8 - (char *)a) > n)
+			fprintf(stderr, "falcon_lpt: %s: HTTP answer %d\n", ipp_uri, http);
+		else st = (uint8_t)body[6] << 8 | (uint8_t)body[7];
+	}
+	close(fd);
+	return st;
+}
+
+static void ipp_end(void)
+{
+	if (!ipp_n) return;
+	pid_t pid = fork();
+	if (pid < 0) perror("falcon_lpt: fork");
+	if (pid == 0) {
+		const char *fmt = "application/octet-stream";       /* CUPS works out what it is */
+		int st = ipp_send(fmt);
+		if (st == 0x040a) st = ipp_send(fmt = "application/vnd.cups-raw");   /* document-format-not-supported: as it is */
+		if (st >= 0x0100) fprintf(stderr, "falcon_lpt: %s: IPP status %04x\n", ipp_uri, st);
+		else if (st >= 0 && verbose) fprintf(stderr, "falcon_lpt: %zu bytes sent to %s as %s\n", ipp_n, ipp_uri, fmt);
+		_exit(st < 0 || st >= 0x0100);
+	}
+	ipp_n = 0;
 }
 
 /* a USB printer-class device through usbfs */
@@ -287,7 +400,7 @@ int main(int argc, char **argv)
 	const char *sendfile = NULL;
 	double idle = 5;
 
-	while ((c = getopt(argc, argv, "o:n:t:Uc:m:kvf:")) != -1) {
+	while ((c = getopt(argc, argv, "o:i:u:n:t:Uc:m:kvf:")) != -1) {
 		switch (c) {
 		case 'o': outdir = optarg; break;
 		case 'n': {
@@ -296,6 +409,8 @@ int main(int argc, char **argv)
 			if (p) { *p = 0; snprintf(net_port, sizeof net_port, "%s", p + 1); }
 			break;
 		}
+		case 'i': ipp_uri = optarg; break;
+		case 'u': ipp_user = optarg; break;
 		case 't': idle = atof(optarg); break;
 		case 'U': use_usb = 0; break;
 		case 'c': cpu = atoi(optarg); break;
@@ -304,7 +419,7 @@ int main(int argc, char **argv)
 		case 'f': sendfile = optarg; break;
 		case 'v': verbose++; break;
 		default:
-			fprintf(stderr, "usage: falcon_lpt [-o DIR] [-n ADDRESS[:PORT]] [-t SECONDS] [-U] [-c CPU] [-m FILE] [-k] [-f FILE] [-v]\n");
+			fprintf(stderr, "usage: falcon_lpt [-o DIR] [-i ipp://ADDRESS[:PORT]/printers/NAME] [-u USER] [-n ADDRESS[:PORT]] [-t SECONDS] [-U] [-c CPU] [-m FILE] [-k] [-f FILE] [-v]\n");
 			return 2;
 		}
 	}
@@ -342,6 +457,7 @@ int main(int argc, char **argv)
 	signal(SIGINT, on_signal);
 	signal(SIGTERM, on_signal);
 	signal(SIGPIPE, SIG_IGN);
+	signal(SIGCHLD, SIG_IGN);                               /* the children that send CUPS jobs */
 
 	/* the core reads HEAD back when it sees us: start with an empty ring.  Memory that
 	   never held the ring has no MAGIC and gets both counts from here. */
@@ -355,7 +471,7 @@ int main(int argc, char **argv)
 	unsigned hb = rd16(HEARTBEAT);
 	double beat = 0, last = 0, stat = 0;
 	int job = 0, ready = 1;
-	enum { TO_FILE, TO_NET, TO_USB } to = TO_FILE;
+	enum { TO_FILE, TO_NET, TO_IPP, TO_USB } to = TO_FILE;
 	while (!quit) {
 		double t = now();
 		if (t - beat >= 0.1) {
@@ -383,13 +499,14 @@ int main(int argc, char **argv)
 		if (n) {
 			uint8_t buf[RING_N];
 			for (unsigned k = 0; k < n; k++) buf[k] = mb[RING + 2 * ((tail + k) % RING_N) + 1];
-			if (!job) to = usb_fd >= 0 ? TO_USB : net_host[0] ? TO_NET : TO_FILE;
+			if (!job) to = usb_fd >= 0 ? TO_USB : ipp_uri ? TO_IPP : net_host[0] ? TO_NET : TO_FILE;
 			int w = 0;
 			switch (to) {
 			case TO_USB:
 				w = usb_fd >= 0 ? (ready || usb_out ? usb_put(buf, n) : 0) : -1;
 				if (keep && w > 0) file_put(buf, w);        /* -k: a copy of what the printer was sent */
 				break;
+			case TO_IPP: w = ipp_put(buf, n); break;
 			case TO_NET: w = net_put(buf, n); break;
 			default:
 				w = file_put(buf, n);
@@ -411,12 +528,14 @@ int main(int argc, char **argv)
 			job = 0;
 			file_end();
 			net_end();
+			ipp_end();
 			if (verbose) fprintf(stderr, "falcon_lpt: job done\n");
 		}
 		usleep(n ? 20000 : 5000);
 	}
 	file_end();
 	net_end();
+	ipp_end();
 	wr16(STATUS, 1);
 	return 0;
 }
