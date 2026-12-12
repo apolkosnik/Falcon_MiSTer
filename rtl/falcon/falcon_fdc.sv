@@ -162,7 +162,8 @@ module falcon_fdc #(
 	input             hdc_pull_req,
 	output reg  [7:0] hdc_pull_byte,
 	output reg        hdc_pull_ack,
-	input             hdc_flush
+	input             hdc_flush,
+	output            hdc_dma_out   // $FF8606 says: DMA to the hard disk side (bits 8:6 = 100)
 );
 
 reg  [15:0] sd_lba;
@@ -469,6 +470,7 @@ wire fill_take = xf_act & dma_ack & ~dma_we & ~xf_abort;
 // HDC (5380) DMA: bytes not yet counted by the sector counter (FIFO halves
 // waiting for RAM plus the half being filled) must leave room in the count
 wire       hdc_dma   = ~dmode[7] & ~dmode[6] & (EXT_SCSI != 0);
+assign     hdc_dma_out = hdc_dma & dmode[8];
 wire [5:0] hdc_infl  = {(half_full[0] & half_full[1]), (half_full[0] ^ half_full[1]), 4'd0} + {2'b00, wb};
 wire       hdc_room  = (scount > 14'd1) || ((scount == 14'd1) && (bis > {4'd0, hdc_infl}));
 wire hdc_push_take = hdc_push_req & ~hdc_push_ack & hdc_dma & ~dmode[8] & hdc_room & ~half_full[wh] &
