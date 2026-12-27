@@ -53,7 +53,9 @@ built with Quartus or run on a MiSTer (`docs/MC68030.md`).
 
 ## Using it
 
-1. Copy `releases/Falcon_<date>.rbf` to `_Computer/` on the SD card.
+1. Copy `releases/Falcon_<date>.rbf` to `_Computer/` on the SD card.  (The cores
+   in `releases/` were built with the AP68030; there is none with the MC68030
+   yet, see Building.)
 2. TOS: put a 512 KB TOS 4.0x or EmuTOS image in `games/Falcon/boot.rom`
    (loaded at every start), or load one from the OSD ("Load TOS").  EmuTOS
    (`etos512*.img`) is free and boots from IDE and SCSI without a driver.
@@ -217,7 +219,8 @@ QUARTUS=/path/to/intelFPGA_lite/17.0/quartus ./scripts/build.sh   # another inst
 ```
 
 There is one Quartus project per processor, each with the DSP56001 and the
-whole chipset: `Falcon.qpf`, `FalconFPU.qpf` (the MC68030 with the MC68882), `Falcon040.qpf`, `Falcon060.qpf`; and
+whole chipset: `Falcon.qpf`, `FalconFPU.qpf` (the MC68030 with the MC68882),
+`Falcon040.qpf`, `Falcon060.qpf`; and
 `TT030.qpf`, an Atari TT030 from the same source (the MC68030 with the
 MC68882, no DSP or IDE).  The `.qsf` files source `Falcon_common.tcl` (device, pins, the MiSTer framework,
 fitter options) and `files.qip` (the chipset), each adds its processor
@@ -293,6 +296,11 @@ FALCON_BRINGUP=NO_DSP ./scripts/build.sh Falcon040   # without the DSP
 
 ## Not yet done
 
+- The MC68030 and MC68882: no Quartus build and no run on a MiSTer yet.  They
+  are larger than the AP68030 and the ARM bridge, so `FalconFPU.qpf` may not fit
+  with the DSP (`FALCON_BRINGUP=NO_DSP` leaves it out).  At 16 MHz their
+  instruction prefetch is not Hatari's, so the clock counts of
+  `docs/CPU_TIMING.md` are the AP68030's (`docs/MC68030.md`).
 - The Falcon 16 MHz CPU setting keeps Hatari's Falcon time, but its real
   time on the board is not measured yet; 32 MHz turbo is the default
   (docs/CPU_TIMING.md).
@@ -305,3 +313,10 @@ FALCON_BRINGUP=NO_DSP ./scripts/build.sh Falcon040   # without the DSP
   is tested in simulation, where EmuTOS's own driver brings up its 640x480
   mono desktop; the Nova and NVDI drivers' 256 colour and HiColor modes only
   in its unit bench (`tb/et4000`), not yet with the drivers themselves.
+
+## License
+
+The MC68030 and MC68882 (`rtl/cpu/mc68030`, `rtl/fpu/mc68882`, `tools/ucode`) are
+GPL-3.0-or-later, so cores built with them (Falcon, FalconFPU, TT030) are under
+the GPL version 3.  The AP cores have their own LICENSE files, and other files
+state theirs in their headers.

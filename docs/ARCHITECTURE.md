@@ -3,7 +3,8 @@
 Atari Falcon030 for MiSTer (DE10-Nano, Cyclone V 5CSEBA6U23I7).
 
 Sources:
-- CPU: AP68030 (`rtl/AP68030`, a copy of the AP68030 repository's `rtl/`), a pin-level MC68030.
+- CPU: the MacIIfx core's MC68030 (`rtl/cpu/mc68030`, docs/MC68030.md), in place of the
+  AP68030 (`rtl/AP68030`, a copy of the AP68030 repository's `rtl/`); both have the MC68030's pins.
 - Behavioural reference for every chipset device: Hatari (`/home/adam/hatari/src`,
   Falcon specifics in `src/falcon/`).  Where Hatari and the hardware
   documentation disagree, the hardware documentation wins and the difference
@@ -206,7 +207,7 @@ input             sd_buff_wr
 | `falcon_system` | `rtl/falcon/falcon_system.sv` | CPU, bus bridge, decode, interrupt logic, device instances |
 | `falcon_cpubus` | `rtl/falcon/falcon_cpubus.sv` | 68030 pin bus to RAM/device bus bridge, CPU space cycles; Falcon mode: Hatari's cycle lengths, 16-bit RAM/ROM port, posted write, read-ahead buffer |
 | `falcon_cpuclk` | `rtl/falcon/falcon_cpuclk.sv` | CPU clock enable (turbo, 16/8 MHz) and the time accounting (debt) |
-| `falcon_pipescan` | `rtl/falcon/falcon_pipescan.sv` | Hatari's prefetch pipeline model (stops before RTS/JMP/...) over the AP68030's queue |
+| `falcon_pipescan` | `rtl/falcon/falcon_pipescan.sv` | AP68030 only: Hatari's prefetch pipeline model (stops before RTS/JMP/...) over the AP68030's queue |
 | `falcon_tstat` | `rtl/falcon/falcon_tstat.sv` | CPU timing counters at $FFF000 (OSD option; tools/cputime) |
 | `falcon_l2` | `rtl/falcon/falcon_l2.sv` | the CPU's line cache in block RAM (64 KB, 32-byte lines filled by 4-beat bursts, write-through; Falcon mode only, turbo passes through); other masters' writes drop lines |
 | `falcon_memarb` | `rtl/falcon/falcon_memarb.sv` | ST-RAM arbiter: video, DMA masters, CPU (through `falcon_l2`; burst reads for its lines), ROM loader |
