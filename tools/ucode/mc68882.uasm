@@ -1,0 +1,1562 @@
+# Clean-sheet Motorola MC68882 Horizontal Microprogram (1024 x 72-bit).
+# Reference: Motorola MC68881UM/AD, IEEE-754.
+
+.ORG 0x000
+u_idle:
+	seq=NEXT; apu=NOP
+
+u_entry:
+	# Entry point jumped to on cmd_valid:
+	# cmd_kind_q: 1=REG_OP, 2=MEM_OP, 3=FMOVECR, 4=REG_TO_MEM, 5=FTST_MEM
+	# Note: cmd_valid pre-routes directly or u_entry checks cmd_kind_q.
+	seq=BR; cond=IS_R2M; target=u_reg_to_mem
+	seq=BR; cond=IS_MEM; target=u_mem_entry
+	# Here: FPU_CMD_REG_OP or FPU_CMD_FMOVECR
+	# Read FPm (src) on port B and FPn (dst) on port A; also read DYN_FMOVECR on port A if FMOVECR
+	# Use AUX flag set at cmd launch for is_fmovecr
+	seq=BR; cond=AUX; target=u_fmovecr_entry
+
+u_reg_entry:
+	asel=DYN_DST_FP
+	bsel=DYN_SRC_FP; apu=LOAD_A_RA
+	seq=DISPATCH; apu=LOAD_B_RB
+
+u_fmovecr_entry:
+	asel=DYN_FMOVECR
+	apu=LOAD_A_FMOVECR
+	seq=JMP; target=u_finish_fp
+
+u_mem_entry:
+	# Unpack cmd_mem_raw_q into B (or call u_sub_bcd_unpack if .P/.PDYN)
+	apu=LOAD_B_MEM
+	seq=BR; cond=NOT_AUX; target=u_mem_load_a
+	seq=CALL; target=u_sub_bcd_unpack
+u_mem_load_a:
+	asel=DYN_DST_FP
+	apu=LOAD_A_RA
+	seq=DISPATCH
+
+u_reg_to_mem:
+	asel=DYN_DST_FP
+	apu=LOAD_A_RA
+	seq=BR; cond=AUX; target=u_r2m_packed
+	# Check integer formats (.B/.W/.L) via MOV A->A or CMP_TEST? Better: RND_MEM_INT handles .B/.W/.L,
+	# RND_MEM_FP handles .S/.D/.X! Let RND_MEM_FP set aux_flag_q=1 if int format? No, execute RND_MEM_FP
+	# which packs .S/.D/.X and ignores .B/.W/.L, followed by RND_MEM_INT which packs .B/.W/.L and ignores .S/.D/.X!
+	rnd=MEM_FP; flg=FIN_AEXC
+	seq=BR; cond=IS_SGL_DBL; target=u_r2m_sgl_dbl
+	rnd=MEM_INT; flg=FIN_AEXC
+	seq=DONE
+
+u_r2m_sgl_dbl:
+	apu=PACK_SD_1
+	apu=PACK_SD_2
+	seq=DONE
+
+u_r2m_packed:
+	seq=CALL; target=u_sub_bcd_pack
+	flg=FIN_AEXC
+	seq=DONE
+
+u_finish_noop:
+	seq=DONE
+
+# ============================================================================
+# 64-entry Direct Opcode Dispatch Table at 0x040..0x07F
+# ============================================================================
+.ORG 0x040
+	seq=JMP; target=u_fmove       # 0x00 FMOVE
+	seq=JMP; target=u_fint        # 0x01 FINT
+	seq=JMP; target=u_fsinh       # 0x02 FSINH
+	seq=JMP; target=u_fintrz      # 0x03 FINTRZ
+	seq=JMP; target=u_fsqrt       # 0x04 FSQRT
+	seq=DONE                      # 0x05 undef
+	seq=JMP; target=u_flognp1     # 0x06 FLOGNP1
+	seq=DONE                      # 0x07 undef
+	seq=JMP; target=u_fetoxm1     # 0x08 FETOXM1
+	seq=JMP; target=u_ftanh       # 0x09 FTANH
+	seq=JMP; target=u_fatan       # 0x0A FATAN
+	seq=DONE                      # 0x0B undef
+	seq=JMP; target=u_fasin       # 0x0C FASIN
+	seq=JMP; target=u_fatanh      # 0x0D FATANH
+	seq=JMP; target=u_fsin        # 0x0E FSIN
+	seq=JMP; target=u_ftan        # 0x0F FTAN
+	seq=JMP; target=u_fetox       # 0x10 FETOX
+	seq=JMP; target=u_ftwotox     # 0x11 FTWOTOX
+	seq=JMP; target=u_ftentox     # 0x12 FTENTOX
+	seq=DONE                      # 0x13 undef
+	seq=JMP; target=u_flogn       # 0x14 FLOGN
+	seq=JMP; target=u_flog10      # 0x15 FLOG10
+	seq=JMP; target=u_flog2       # 0x16 FLOG2
+	seq=DONE                      # 0x17 undef
+	seq=JMP; target=u_fabs        # 0x18 FABS
+	seq=JMP; target=u_fcosh       # 0x19 FCOSH
+	seq=JMP; target=u_fneg        # 0x1A FNEG
+	seq=DONE                      # 0x1B undef
+	seq=JMP; target=u_facos       # 0x1C FACOS
+	seq=JMP; target=u_fcos        # 0x1D FCOS
+	seq=JMP; target=u_fgetexp     # 0x1E FGETEXP
+	seq=JMP; target=u_fgetman     # 0x1F FGETMAN
+	seq=JMP; target=u_fdiv        # 0x20 FDIV
+	seq=JMP; target=u_fmod        # 0x21 FMOD
+	seq=JMP; target=u_fadd        # 0x22 FADD
+	seq=JMP; target=u_fmul        # 0x23 FMUL
+	seq=JMP; target=u_fsgldiv     # 0x24 FSGLDIV
+	seq=JMP; target=u_frem        # 0x25 FREM
+	seq=JMP; target=u_fscale      # 0x26 FSCALE
+	seq=JMP; target=u_fsglmul     # 0x27 FSGLMUL
+	seq=JMP; target=u_fsub        # 0x28 FSUB
+	seq=DONE                      # 0x29 undef
+	seq=DONE                      # 0x2A undef
+	seq=DONE                      # 0x2B undef
+	seq=DONE                      # 0x2C undef
+	seq=DONE                      # 0x2D undef
+	seq=DONE                      # 0x2E undef
+	seq=DONE                      # 0x2F undef
+	seq=JMP; target=u_fsincos     # 0x30 FSINCOS FP0
+	seq=JMP; target=u_fsincos     # 0x31 FSINCOS FP1
+	seq=JMP; target=u_fsincos     # 0x32 FSINCOS FP2
+	seq=JMP; target=u_fsincos     # 0x33 FSINCOS FP3
+	seq=JMP; target=u_fsincos     # 0x34 FSINCOS FP4
+	seq=JMP; target=u_fsincos     # 0x35 FSINCOS FP5
+	seq=JMP; target=u_fsincos     # 0x36 FSINCOS FP6
+	seq=JMP; target=u_fsincos     # 0x37 FSINCOS FP7
+	seq=JMP; target=u_fcmp        # 0x38 FCMP
+	seq=DONE                      # 0x39 undef
+	seq=JMP; target=u_ftst        # 0x3A FTST
+	seq=DONE                      # 0x3B
+	seq=DONE                      # 0x3C
+	seq=DONE                      # 0x3D
+	seq=DONE                      # 0x3E
+	seq=DONE                      # 0x3F
+
+# ============================================================================
+# Finalization Epilogues (0x080+)
+# ============================================================================
+.ORG 0x080
+u_finish_trig_sign:
+	apu=SAVE_TRIG_SIGN; imm=1
+u_finish_fp:
+	rnd=FP_OUT; flg=CC_AND_FIN
+	apu=WRITE_T0
+	seq=DONE
+
+u_finish_sgl:
+	rnd=FP_SGL; flg=CC_AND_FIN
+	apu=WRITE_T0
+	seq=DONE
+
+u_finish_ext:
+	rnd=FP_EXT; flg=CC_AND_FIN
+	apu=WRITE_T0
+	seq=DONE
+
+u_sub_sq_zw:
+	apu=MOV; imm=A->Z
+	apu=MOV; imm=A->B
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=A->W
+	seq=RET
+
+u_vec_taylor_tail:
+	apu=MOV; imm=W->B
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fadd
+	apu=SET_EXC; imm=0x300
+	seq=RET
+
+u_rot_taylor_swap_ret:
+	apu=MOV; imm=Z->C
+	apu=MOV; imm=A->Z
+	apu=MOV; imm=C->A
+	apu=SET_EXC; imm=0x300
+	seq=RET
+
+u_sub_tentox_hi_lo:
+	# Input Z = x. Computes Z = hi(x * C_LN10_HI), W = lo(x * C_LN10_HI) + x * C_LN10_LO
+	asel=C_LN10_LO; apu=MOV; imm=Z->A
+	apu=LOAD_C_76; imm=1
+	exp=B_ADD; imm=-75
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=A->W
+	asel=C_LN10_HI; apu=MOV; imm=Z->A
+	apu=LOAD_C_76; imm=1
+	exp=B_ADD; imm=1
+	seq=CALL; target=u_sub_fmul_exact
+	apu=MOV; imm=A->C
+	apu=MOV; imm=Z->A
+	apu=MOV; imm=W->B
+	seq=CALL; target=u_sub_fadd
+	apu=MOV; imm=A->W
+	apu=MOV; imm=C->Z
+	seq=RET
+
+u_sub_tentox_tail:
+	apu=MOV; imm=W->B
+	seq=CALL; target=u_sub_fadd
+	apu=MOV; imm=A->Z
+	seq=JMP; target=u_sub_sub_k_ln2_mid
+
+u_finish_sincos:
+	# Sin is in A, Cos is in Z. Round Cos first and write T1, then Sin -> T0!
+	# (Note: multi-cycle rnd=FP_OUT uses W as working accumulator, so hold Sin in B.)
+	apu=MOV; imm=A->B
+	apu=MOV; imm=Z->A
+	rnd=FP_OUT
+	apu=WRITE_T1
+	apu=MOV; imm=B->A
+	rnd=FP_OUT; flg=CC_AND_FIN
+	apu=WRITE_T0
+	seq=DONE
+
+u_ret_operr:
+	apu=LOAD_IMM_A; imm=QNAN
+	apu=SET_EXC; imm=0x20
+	seq=RET
+
+u_ret_dz_pinf:
+	apu=LOAD_IMM_A; imm=PINF
+	apu=SET_EXC; imm=0x04
+	seq=RET
+
+u_ret_dz_ninf:
+	apu=LOAD_IMM_A; imm=NINF
+	apu=SET_EXC; imm=0x04
+	seq=RET
+
+u_ret_snan_a:
+	apu=SET_EXC; imm=0x40
+	apu=LOAD_IMM_A; imm=QNAN
+	seq=RET
+
+u_ret_ab_nan:
+	seq=BR; cond=A_SNAN; target=u_ret_snan_a_keep
+	seq=BR; cond=A_QNAN; target=u_ret_ab_qnan_chk_bsnan
+	seq=BR; cond=B_SNAN; target=u_ret_snan_b_keep
+	apu=MOV; imm=B->A
+	seq=RET
+u_ret_ab_qnan_chk_bsnan:
+	seq=BR; cond=B_SNAN; target=u_ret_bsnan_exc_only
+	seq=RET
+u_ret_bsnan_exc_only:
+	apu=SET_EXC; imm=0x40
+	seq=RET
+u_ret_snan_a_keep:
+	apu=MOV; imm=QNAN_A
+	apu=SET_EXC; imm=0x40
+	seq=RET
+u_ret_snan_b_keep:
+	apu=MOV; imm=B->A
+	apu=MOV; imm=QNAN_A
+	apu=SET_EXC; imm=0x40
+	seq=RET
+
+u_ret_mul_inf:
+	seq=BR; cond=SIGN_NEQ; target=u_ret_ninf
+	apu=LOAD_IMM_A; imm=PINF
+	seq=RET
+u_ret_ninf:
+	apu=LOAD_IMM_A; imm=NINF
+	seq=RET
+
+u_ret_mul_zero:
+	seq=BR; cond=SIGN_NEQ; target=u_ret_nzero
+	apu=LOAD_IMM_A; imm=ZERO
+	seq=RET
+u_ret_nzero:
+	apu=LOAD_IMM_A; imm=NZERO
+	seq=RET
+
+# ============================================================================
+# Core IEEE-754 Operations & Subroutines
+# ============================================================================
+u_fmove:
+	apu=MOV; imm=B->A
+	seq=JMP; target=u_finish_fp
+
+u_fabs:
+	apu=MOV; imm=|B|->A
+	seq=JMP; target=u_finish_fp
+
+u_fneg:
+	apu=MOV; imm=-B->A
+	seq=JMP; target=u_finish_fp
+
+u_fint:
+	apu=MOV; imm=B->A
+	apu=ROUND_INT_FP; imm=0
+	seq=JMP; target=u_finish_ext
+
+u_fintrz:
+	apu=MOV; imm=B->A
+	apu=ROUND_INT_FP; imm=1
+	seq=JMP; target=u_finish_ext
+
+u_fgetexp:
+	seq=BR; cond=B_SPEC; target=u_fgetexp_spec
+	seq=BR; cond=B_EXP_ZERO; target=u_fgetexp_zero
+	apu=GETEXP
+	seq=JMP; target=u_finish_ext
+u_fgetexp_zero:
+	apu=LOAD_IMM_A; imm=ZERO
+	seq=JMP; target=u_finish_ext
+u_fgetexp_spec:
+	seq=BR; cond=B_SNAN; target=u_fgetexp_snan
+	seq=BR; cond=B_INF; target=u_fgetexp_operr
+	apu=MOV; imm=B->A
+	seq=JMP; target=u_finish_ext
+u_fgetexp_snan:
+	apu=MOV; imm=B->A
+	apu=MOV; imm=QNAN_A
+	apu=SET_EXC; imm=0x40
+	seq=JMP; target=u_finish_ext
+u_fgetexp_operr:
+	seq=CALL; target=u_ret_operr
+	seq=JMP; target=u_finish_ext
+
+u_fgetman:
+	seq=BR; cond=B_SPEC; target=u_fgetman_spec
+	apu=GETMAN
+	seq=JMP; target=u_finish_fp
+u_fgetman_spec:
+	seq=BR; cond=B_SNAN; target=u_fgetman_snan
+	seq=BR; cond=B_INF; target=u_fgetman_operr
+	apu=MOV; imm=B->A
+	seq=JMP; target=u_finish_fp
+u_fgetman_snan:
+	apu=MOV; imm=B->A
+	apu=MOV; imm=QNAN_A
+	apu=SET_EXC; imm=0x40
+	seq=JMP; target=u_finish_fp
+u_fgetman_operr:
+	seq=CALL; target=u_ret_operr
+	seq=JMP; target=u_finish_fp
+
+u_fscale:
+	seq=BR; cond=AB_NAN; target=u_fscale_nan
+	seq=BR; cond=B_INF; target=u_fscale_operr
+	seq=BR; cond=A_SPEC; target=u_finish_fp
+	seq=BR; cond=B_ZERO; target=u_finish_fp
+	apu=FSCALE
+	seq=JMP; target=u_finish_fp
+u_fscale_nan:
+	seq=CALL; target=u_ret_ab_nan
+	seq=JMP; target=u_finish_fp
+u_fscale_operr:
+	seq=CALL; target=u_ret_operr
+	seq=JMP; target=u_finish_fp
+
+u_fcmp:
+	apu=FCMP_SET_CC; flg=CC_AND_FIN
+	seq=DONE
+
+u_ftst:
+	apu=FTST_SET_CC; flg=CC_AND_FIN
+	seq=DONE
+
+u_fadd:
+	seq=CALL; target=u_sub_fadd
+	seq=JMP; target=u_finish_fp
+
+u_fsub:
+	seq=CALL; target=u_sub_fsub
+	seq=JMP; target=u_finish_fp
+
+u_fmul:
+	seq=CALL; target=u_sub_fmul
+	seq=JMP; target=u_finish_fp
+
+u_fsglmul:
+	seq=CALL; target=u_sub_fsglmul
+	seq=JMP; target=u_finish_sgl
+
+u_fdiv:
+	seq=CALL; target=u_sub_fdiv
+	seq=JMP; target=u_finish_fp
+
+u_fsgldiv:
+	seq=CALL; target=u_sub_fdiv
+	seq=JMP; target=u_finish_sgl
+
+u_fsqrt:
+	apu=MOV; imm=B->A
+	seq=CALL; target=u_sub_fsqrt
+	seq=JMP; target=u_finish_fp
+
+# ---- FADD / FSUB Subroutine (A = A + B, or A - B) ----
+u_sub_fsub:
+	exp=B_NEG
+u_sub_fadd:
+	seq=BR; cond=AB_SPEC; target=u_fadd_spec
+	apu=ALIGN_AB; imm=0
+	apu=ADDSUB_MAN
+	apu=NORM_A
+	seq=RET
+u_fadd_spec:
+	seq=BR; cond=AB_NAN; target=u_ret_ab_nan
+	seq=BR; cond=A_INF; target=u_fadd_ainf
+	seq=BR; cond=B_INF; target=u_fadd_movb
+	seq=BR; cond=A_ZERO; target=u_fadd_azero
+	seq=RET
+u_fadd_ainf:
+	seq=BR; cond=B_INF; target=u_fadd_inf_inf
+	seq=RET
+u_fadd_inf_inf:
+	seq=BR; cond=SIGN_NEQ; target=u_ret_operr
+	seq=RET
+u_fadd_azero:
+	seq=BR; cond=B_ZERO; target=u_fadd_zz
+u_fadd_movb:
+	apu=MOV; imm=B->A
+	seq=RET
+u_fadd_zz:
+	seq=BR; cond=A_NEG; target=u_fadd_zz_aneg
+	seq=BR; cond=B_NEG; target=u_fadd_zz_chk_minf
+	seq=RET
+u_fadd_zz_aneg:
+	seq=BR; cond=B_NEG; target=u_fadd_zz_ret
+	seq=BR; cond=RND_MINF; target=u_fadd_zz_ret
+	apu=LOAD_IMM_A; imm=ZERO
+	seq=RET
+u_fadd_zz_chk_minf:
+	seq=BR; cond=RND_MINF; target=u_fadd_zz_nzero
+	seq=RET
+u_fadd_zz_nzero:
+	apu=LOAD_IMM_A; imm=NZERO
+u_fadd_zz_ret:
+	seq=RET
+
+# ---- FMUL Subroutine (A = A * B; imm12=1 preserves low 76b in Z) ----
+u_sub_fmul:
+	seq=BR; cond=AB_SPEC; target=u_fmul_spec
+	apu=MUL_INIT
+u_fmul_loop:
+	seq=LOOP; target=u_fmul_loop; apu=MUL_STEP
+	apu=MUL_FIN; imm=0
+	seq=RET
+u_fmul_spec:
+	seq=BR; cond=AB_NAN; target=u_ret_ab_nan
+	seq=BR; cond=A_INF; target=u_fmul_ainf
+	seq=BR; cond=B_INF; target=u_fmul_binf
+	seq=JMP; target=u_ret_mul_zero
+u_fmul_ainf:
+	seq=BR; cond=B_ZERO; target=u_ret_operr
+	seq=JMP; target=u_ret_mul_inf
+u_fmul_binf:
+	seq=BR; cond=A_ZERO; target=u_ret_operr
+	seq=JMP; target=u_ret_mul_inf
+
+u_sub_fsglmul:
+	seq=BR; cond=AB_SPEC; target=u_fmul_spec
+	apu=MUL_INIT; imm=1
+	seq=JMP; target=u_fmul_loop
+
+u_sub_fmul_exact:
+	seq=BR; cond=AB_SPEC; target=u_fmul_spec
+	apu=MUL_INIT
+u_fmul_ex_loop:
+	seq=LOOP; target=u_fmul_ex_loop; apu=MUL_STEP
+	apu=MUL_FIN; imm=1
+	seq=RET
+
+# ---- FDIV Subroutine (A = A / B) ----
+u_sub_fdiv:
+	seq=BR; cond=AB_SPEC; target=u_fdiv_spec
+	apu=DIV_INIT
+u_fdiv_loop:
+	seq=LOOP; target=u_fdiv_loop; apu=DIV_STEP
+	apu=DIV_FIN
+	seq=RET
+u_fdiv_spec:
+	seq=BR; cond=AB_NAN; target=u_ret_ab_nan
+	seq=BR; cond=A_INF; target=u_fdiv_ainf
+	seq=BR; cond=B_ZERO; target=u_fdiv_bzero
+	seq=JMP; target=u_ret_mul_zero
+u_fdiv_ainf:
+	seq=BR; cond=B_INF; target=u_ret_operr
+	seq=JMP; target=u_ret_mul_inf
+u_fdiv_bzero:
+	seq=BR; cond=A_ZERO; target=u_ret_operr
+	seq=BR; cond=SIGN_NEQ; target=u_ret_dz_ninf
+	seq=JMP; target=u_ret_dz_pinf
+
+# ---- FSQRT Subroutine (A = sqrt(A)) ----
+u_sub_fsqrt:
+	seq=BR; cond=A_SPEC; target=u_fsqrt_spec
+	seq=BR; cond=A_NEG; target=u_ret_operr
+	apu=SQRT_INIT
+u_fsqrt_loop:
+	seq=LOOP; target=u_fsqrt_loop; apu=SQRT_STEP
+	apu=SQRT_FIN
+	seq=RET
+u_fsqrt_spec:
+	seq=BR; cond=A_SNAN; target=u_ret_snan_a_keep
+	seq=BR; cond=A_NEG; target=u_fsqrt_neg
+	seq=RET
+u_fsqrt_neg:
+	seq=BR; cond=A_ZERO; target=u_fsqrt_ret
+	seq=BR; cond=A_INF; target=u_ret_operr
+u_fsqrt_ret:
+	seq=RET
+
+# ---- FMOD / FREM ----
+u_fmod:
+	apu=FMOD_INIT; imm=0
+	seq=JMP; target=u_fmod_common
+u_frem:
+	apu=FMOD_INIT; imm=1
+u_fmod_common:
+	seq=BR; cond=AB_SPEC; target=u_fmod_spec
+	# FMOD_INIT sets aux_flag_q=1 if early exit (special case or |A| < |B|)
+	seq=BR; cond=AUX; target=u_fmod_post
+u_fmod_loop:
+	seq=BR; cond=FMOD_MORE; target=u_fmod_loop; apu=FMOD_STEP
+u_fmod_post:
+	apu=FREM_ADJ
+u_fmod_quot_done:
+	flg=QUOT_WE
+	seq=JMP; target=u_finish_fp
+u_fmod_spec:
+	seq=BR; cond=AB_NAN; target=u_fmod_spec_nan
+	seq=BR; cond=A_INF; target=u_fmod_spec_operr
+	seq=BR; cond=B_ZERO; target=u_fmod_spec_operr
+	seq=JMP; target=u_fmod_quot_done
+u_fmod_spec_nan:
+	seq=CALL; target=u_ret_ab_nan
+	seq=JMP; target=u_fmod_quot_done
+u_fmod_spec_operr:
+	seq=CALL; target=u_ret_operr
+	seq=JMP; target=u_fmod_quot_done
+
+# ============================================================================
+# BCD Packed Decimal (.P) & Powers-of-10 Scaling Subroutines
+# ============================================================================
+u_sub_pow10_scale:
+	# Scales A by 10^bcd_exp_q (uses B, C, W; preserves Z)
+	apu=POW10_INIT
+	seq=BR; cond=AUX; target=u_pow10_done
+u_pow10_loop:
+	seq=BR; cond=POW10_BIT0; target=u_pow10_mul
+	apu=POW10_NEXT
+	seq=BR; cond=NOT_AUX; target=u_pow10_loop
+u_pow10_done:
+	seq=RET
+u_pow10_mul:
+	asel=DYN_POW10_HI
+	bsel=DYN_POW10_LO; apu=LOAD_B_POW10_HI
+	apu=LOAD_B_POW10_LO
+	seq=CALL; target=u_sub_fmul
+	apu=POW10_NEXT; imm=1
+	seq=BR; cond=NOT_AUX; target=u_pow10_loop
+	seq=RET
+
+u_sub_bcd_unpack:
+	# Converts cmd_mem_raw_q (.P) into B, preserving A
+	apu=MOV; imm=A->Z
+	apu=BCD_UNPACK_INIT
+	# aux_flag_q=1 if Inf/NaN/Zero (already loaded in B)
+	seq=BR; cond=AUX; target=u_bcd_unp_ret
+u_bcd_unp_loop:
+	seq=LOOP; target=u_bcd_unp_loop; apu=BCD_UNPACK_STEP
+	apu=BCD_UNPACK_FIN
+	# Now A has normalized integer mantissa, bcd_exp_q has decimal scale p
+	seq=CALL; target=u_sub_pow10_scale
+	apu=BCD_UNPACK_ROUND
+	# Restore saved FPn into A and put unpacked result into B
+	apu=MOV; imm=A->B
+u_bcd_unp_ret:
+	apu=MOV; imm=Z->A
+	seq=RET
+
+u_sub_bcd_pack:
+	# Converts A -> res_mem_raw_q (.P)
+	apu=BCD_PACK_INIT
+	# aux_flag_q=1 if k>17 OPERR or 0/Inf/NaN (already packed into res_mem_raw_q)
+	seq=BR; cond=AUX; target=u_bcd_pack_done
+	seq=CALL; target=u_sub_pow10_scale
+	apu=BCD_PACK_CHECK
+	seq=BR; cond=NOT_AUX; target=u_bcd_pack_round
+	# Rescale by 10 or 0.1 if estimate was off by 1 decade
+	seq=CALL; target=u_sub_pow10_scale
+	apu=BCD_PACK_CHECK
+	seq=BR; cond=NOT_AUX; target=u_bcd_pack_round
+	seq=CALL; target=u_sub_pow10_scale
+u_bcd_pack_round:
+	apu=BCD_PACK_ROUND
+	seq=BR; cond=AUX; target=u_bcd_pack_done
+u_bcd_dd_loop:
+	seq=LOOP; target=u_bcd_dd_loop; apu=BCD_PACK_DD_STEP
+	exp=BCD_FIN_STEP; imm=0
+	exp=BCD_FIN_STEP; imm=1
+u_bcd_fin_d3:
+	exp=BCD_FIN_STEP; imm=2
+	seq=BR; cond=AUX; target=u_bcd_fin_d3
+u_bcd_fin_d2:
+	exp=BCD_FIN_STEP; imm=3
+	seq=BR; cond=AUX; target=u_bcd_fin_d2
+u_bcd_fin_d1:
+	exp=BCD_FIN_STEP; imm=4
+	seq=BR; cond=AUX; target=u_bcd_fin_d1
+	apu=BCD_PACK_FIN
+u_bcd_pack_done:
+	seq=RET
+
+# ============================================================================
+# Shared CORDIC Subroutines (76-bit 2.73 fixed-point)
+# ============================================================================
+u_sub_cordic_circ_rot:
+	# Input A = r in [0, pi/4]. Output: Z = cos(r), A = sin(r)
+	apu=CMP_TEST; imm=ABS_A_LT_2M9
+	seq=BR; cond=AUX; target=u_circ_rot_taylor
+	asel=C_INV_KC; apu=CORDIC_INIT; imm=0
+	apu=LOAD_C_76; imm=A
+u_circ_rot_loop:
+	apu=CORDIC_X
+	apu=CORDIC_Y; asel=DYN_CORDIC_CIRC
+	seq=LOOP; target=u_circ_rot_loop; apu=CORDIC_Z
+	# A = cos(r) fixed, C = sin(r) fixed
+	apu=CORDIC_FIN; imm=0
+	apu=MOV; imm=A->Z
+	apu=CORDIC_FIN; imm=2
+	apu=SET_EXC; imm=0x300
+	seq=RET
+u_circ_rot_taylor:
+	# |r| < 2^-9: sin(r) = r - r^3/6 + r^5/120, cos(r) = 1 - r^2/2 + r^4/24
+	seq=CALL; target=u_sub_sq_zw
+	apu=LOAD_IMM_B; imm=INV120
+	seq=CALL; target=u_sub_fmul
+	apu=LOAD_IMM_B; imm=INV6
+	seq=CALL; target=u_sub_fsub
+	apu=MOV; imm=W->B
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fadd
+	apu=MOV; imm=A->Z
+	apu=MOV; imm=W->A
+	apu=LOAD_IMM_B; imm=INV24
+	seq=CALL; target=u_sub_fmul
+	apu=LOAD_IMM_B; imm=HALF
+	seq=CALL; target=u_sub_fsub
+	apu=MOV; imm=W->B
+	seq=CALL; target=u_sub_fmul
+	apu=LOAD_IMM_B; imm=ONE
+	seq=CALL; target=u_sub_fadd
+	seq=JMP; target=u_rot_taylor_swap_ret
+
+u_sub_cordic_circ_vec:
+	# Input A = u in [0, 1]. Output A = atan(u)
+	apu=CMP_TEST; imm=ABS_A_LT_2M7
+	seq=BR; cond=AUX; target=u_circ_vec_taylor
+	apu=CORDIC_INIT; imm=1
+u_circ_vec_loop:
+	apu=CORDIC_X
+	apu=CORDIC_Y; asel=DYN_CORDIC_CIRC
+	seq=LOOP; target=u_circ_vec_loop; apu=CORDIC_Z
+	apu=CORDIC_FIN; imm=3
+	seq=RET
+u_circ_vec_taylor:
+	# |u| < 2^-7: atan(u) = u - u^3/3 + u^5/5 - u^7/7 + u^9/9
+	seq=CALL; target=u_sub_sq_zw
+	apu=LOAD_IMM_B; imm=INV9
+	seq=CALL; target=u_sub_fmul
+	apu=LOAD_IMM_B; imm=INV7
+	seq=CALL; target=u_sub_fsub
+	apu=MOV; imm=W->B
+	seq=CALL; target=u_sub_fmul
+	apu=LOAD_IMM_B; imm=INV5
+	seq=CALL; target=u_sub_fadd
+	apu=MOV; imm=W->B
+	seq=CALL; target=u_sub_fmul
+	apu=LOAD_IMM_B; imm=INV3
+	seq=CALL; target=u_sub_fsub
+	seq=JMP; target=u_vec_taylor_tail
+
+u_sub_cordic_hyp_rot:
+	# Input A = r with |r| <= 0.35. Output: A = sinh(r), Z = cosh(r)
+	apu=CMP_TEST; imm=ABS_A_LT_2M9
+	seq=BR; cond=AUX; target=u_hyp_rot_taylor
+	asel=C_INV_KH; apu=CORDIC_INIT; imm=2
+	apu=LOAD_C_76; imm=A
+u_hyp_rot_loop:
+	apu=CORDIC_X
+	apu=CORDIC_Y; asel=DYN_CORDIC_HYP
+	seq=LOOP; target=u_hyp_rot_loop; apu=CORDIC_Z
+	# A = cosh(r) fixed, C = sinh(r) fixed
+	apu=CORDIC_FIN; imm=0
+	apu=MOV; imm=A->Z
+	apu=CORDIC_FIN; imm=2
+	apu=SET_EXC; imm=0x300
+	seq=RET
+u_hyp_rot_taylor:
+	# |r| < 2^-9: sinh(r) = r + r^3/6 + r^5/120, cosh(r) = 1 + r^2/2 + r^4/24
+	seq=CALL; target=u_sub_sq_zw
+	apu=LOAD_IMM_B; imm=INV120
+	seq=CALL; target=u_sub_fmul
+	apu=LOAD_IMM_B; imm=INV6
+	seq=CALL; target=u_sub_fadd
+	apu=MOV; imm=W->B
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fadd
+	apu=MOV; imm=A->Z
+	apu=MOV; imm=W->A
+	apu=LOAD_IMM_B; imm=INV24
+	seq=CALL; target=u_sub_fmul
+	apu=LOAD_IMM_B; imm=HALF
+	seq=CALL; target=u_sub_fadd
+	apu=MOV; imm=W->B
+	seq=CALL; target=u_sub_fmul
+	apu=LOAD_IMM_B; imm=ONE
+	seq=CALL; target=u_sub_fadd
+	seq=JMP; target=u_rot_taylor_swap_ret
+
+u_sub_cordic_hyp_vec:
+	# Input A = u with |u| <= 0.5. Output A = atanh(u)
+	apu=CMP_TEST; imm=ABS_A_LT_2M7
+	seq=BR; cond=AUX; target=u_hyp_vec_taylor
+	apu=CORDIC_INIT; imm=3
+u_hyp_vec_loop:
+	apu=CORDIC_X
+	apu=CORDIC_Y; asel=DYN_CORDIC_HYP
+	seq=LOOP; target=u_hyp_vec_loop; apu=CORDIC_Z
+	apu=CORDIC_FIN; imm=3
+	seq=RET
+u_hyp_vec_taylor:
+	# |u| < 2^-7: atanh(u) = u + u^3/3 + u^5/5 + u^7/7 + u^9/9
+	seq=CALL; target=u_sub_sq_zw
+	apu=LOAD_IMM_B; imm=INV9
+	seq=CALL; target=u_sub_fmul
+	apu=LOAD_IMM_B; imm=INV7
+	seq=CALL; target=u_sub_fadd
+	apu=MOV; imm=W->B
+	seq=CALL; target=u_sub_fmul
+	apu=LOAD_IMM_B; imm=INV5
+	seq=CALL; target=u_sub_fadd
+	apu=MOV; imm=W->B
+	seq=CALL; target=u_sub_fmul
+	apu=LOAD_IMM_B; imm=INV3
+	seq=CALL; target=u_sub_fadd
+	seq=JMP; target=u_vec_taylor_tail
+
+# ============================================================================
+# Trig Range Reduction & Circular Transcendentals (FSIN/FCOS/FSINCOS/FTAN)
+# ============================================================================
+u_sub_trig_reduce:
+	# Reduces |B| -> A = r in [-pi/4, pi/4], quad_q = quadrant [1:0]
+	apu=MOV; imm=|B|->A
+	apu=CMP_TEST; imm=EXP_A_LT_M1
+	seq=BR; cond=NOT_AUX; target=u_trig_need_red
+	# |x| < 0.5: quad = 0, r = |x|
+	apu=CW_SPLIT_N; imm=1
+	seq=RET
+u_trig_need_red:
+	apu=CMP_TEST; imm=EXP_A_GE_20
+	seq=BR; cond=AUX; target=u_trig_payne_hanek
+	# Medium range: Cody-Waite 3-part: N = round(|x| * 2/pi)
+	apu=MOV; imm=A->Z
+	asel=C_TWO_PI_HI
+	apu=LOAD_C_76; imm=A
+	exp=A_SET; imm=-1
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fmul
+	apu=CW_SPLIT_N; imm=0
+	apu=PACK_EXP_N
+	asel=C_CW_PI2_0; apu=LOAD_B_RA
+	apu=SWAP_AB
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=A->B
+	apu=MOV; imm=Z->A
+	seq=CALL; target=u_sub_fsub
+	apu=MOV; imm=A->Z
+	apu=PACK_EXP_N
+	asel=C_CW_PI2_1; apu=LOAD_B_RA
+	apu=SWAP_AB
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=A->B
+	apu=MOV; imm=Z->A
+	seq=CALL; target=u_sub_fsub
+	apu=MOV; imm=A->Z
+	apu=PACK_EXP_N
+	asel=C_CW_PI2_2; apu=LOAD_B_RA
+	apu=SWAP_AB
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=A->B
+	apu=MOV; imm=Z->A
+	seq=CALL; target=u_sub_fsub
+	seq=RET
+
+u_trig_payne_hanek:
+	# Huge |x| >= 2^20: PH_REDUCE executes 228-bit slice multiply-accumulate over 64 cycles
+	asel=C_TWO_PI_HI
+	asel=C_TWO_PI_LO; bsel=C_TWO_PI_MID; apu=PH_REDUCE; imm=0
+	apu=PH_REDUCE; imm=1
+u_ph_loop:
+	seq=LOOP; target=u_ph_loop; apu=PH_REDUCE; imm=2
+	apu=PH_REDUCE; imm=3
+	# Now A = frac in [-0.5, +0.5], quad_q = N[1:0]; multiply A by pi/2 (90)
+	asel=C_PI2_HI
+	apu=LOAD_C_76; imm=1
+	exp=B_ADD; imm=0
+	seq=CALL; target=u_sub_fmul
+	seq=RET
+
+# ---- FSIN / FCOS / FSINCOS / FTAN ----
+u_fsin_core:
+	# Common entry for FSIN/FCOS/FSINCOS/FTAN: input in B
+	apu=SAVE_TRIG_SIGN; imm=0
+	seq=CALL; target=u_sub_trig_reduce
+	# If r < 0, remember r sign? Wait: CORDIC handles signed r directly!
+	# Wait: our CORDIC rotation checks A_LT_2M22 on |r| and handles negative r via Z[75]!
+	seq=CALL; target=u_sub_cordic_circ_rot
+	# Now A = sin(r), Z = cos(r); apply quad_q & trig_sign_q -> A = sin(x), Z = cos(x)
+	apu=TRIG_QUAD
+	seq=RET
+
+u_fsin:
+	seq=BR; cond=B_SPEC; target=u_trig_spec_sin
+	seq=CALL; target=u_fsin_core
+	seq=JMP; target=u_finish_fp
+
+u_fcos:
+	seq=BR; cond=B_SPEC; target=u_trig_spec_cos
+	seq=CALL; target=u_fsin_core
+	apu=MOV; imm=Z->A
+	seq=JMP; target=u_finish_fp
+
+u_fsincos:
+	seq=BR; cond=B_SPEC; target=u_trig_spec_sincos
+	seq=CALL; target=u_fsin_core
+	seq=JMP; target=u_finish_sincos
+
+u_ftan:
+	seq=BR; cond=B_SPEC; target=u_trig_spec_tan
+	apu=SAVE_TRIG_SIGN; imm=0
+	apu=MOV; imm=B->A
+	apu=CMP_TEST; imm=ABS_A_LT_2M22
+	seq=BR; cond=AUX; target=u_tan_small
+	seq=CALL; target=u_sub_trig_reduce
+	seq=CALL; target=u_sub_cordic_circ_rot
+	apu=TRIG_QUAD
+	# A = sin(x), Z = cos(x) -> tan = A / Z
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fdiv
+	seq=JMP; target=u_finish_fp
+u_tan_small:
+	seq=CALL; target=u_hyp_vec_taylor
+	seq=JMP; target=u_finish_trig_sign
+
+u_trig_spec_sin:
+	apu=CMP_TEST; imm=B_INF
+	seq=BR; cond=NOT_AUX; target=u_trig_sin_zero_nan
+u_ret_operr_fp:
+	apu=LOAD_IMM_A; imm=QNAN
+	apu=SET_EXC; imm=0x20
+	seq=JMP; target=u_finish_fp
+u_trig_sin_zero_nan:
+	apu=MOV; imm=B->A
+	seq=JMP; target=u_finish_fp
+
+u_trig_spec_cos:
+	apu=CMP_TEST; imm=B_INF
+	seq=BR; cond=NOT_AUX; target=u_trig_cos_zero_nan
+	apu=LOAD_IMM_A; imm=QNAN
+	apu=SET_EXC; imm=0x20
+	seq=JMP; target=u_finish_fp
+u_trig_cos_zero_nan:
+	apu=CMP_TEST; imm=B_NAN
+	seq=BR; cond=AUX; target=u_trig_sin_zero_nan
+	apu=LOAD_IMM_A; imm=ONE
+	seq=JMP; target=u_finish_fp
+
+u_trig_spec_sincos:
+	apu=CMP_TEST; imm=B_INF
+	seq=BR; cond=NOT_AUX; target=u_trig_sc_zn
+	apu=LOAD_IMM_A; imm=QNAN
+	apu=LOAD_IMM_B; imm=QNAN
+	apu=MOV; imm=B->Z
+	apu=SET_EXC; imm=0x20
+	seq=JMP; target=u_finish_sincos
+u_trig_sc_zn:
+	apu=CMP_TEST; imm=B_NAN
+	seq=BR; cond=NOT_AUX; target=u_trig_sc_zero
+	apu=MOV; imm=B->A
+	apu=MOV; imm=B->Z
+	seq=JMP; target=u_finish_sincos
+u_trig_sc_zero:
+	apu=MOV; imm=B->A
+	apu=LOAD_IMM_B; imm=ONE
+	apu=MOV; imm=B->Z
+	seq=JMP; target=u_finish_sincos
+
+u_trig_spec_tan:
+	seq=JMP; target=u_trig_spec_sin
+
+# ============================================================================
+# Inverse Circular Transcendentals (FATAN, FASIN, FACOS)
+# ============================================================================
+u_fatan:
+	seq=BR; cond=B_SPEC; target=u_fatan_spec
+	apu=SAVE_TRIG_SIGN; imm=0
+	apu=MOV; imm=B->A
+	apu=CMP_TEST; imm=ABS_A_GT_1
+	seq=BR; cond=AUX; target=u_fatan_gt1
+	seq=CALL; target=u_sub_cordic_circ_vec
+	seq=JMP; target=u_finish_trig_sign
+u_fatan_gt1:
+	# |x| > 1: atan(|x|) = pi/2 - atan(1/|x|)
+	apu=MOV; imm=A->B
+	apu=LOAD_IMM_A; imm=ONE
+	seq=CALL; target=u_sub_fdiv
+	seq=CALL; target=u_sub_cordic_circ_vec
+	apu=MOV; imm=A->B
+	asel=C_PI2_HI
+	apu=LOAD_C_76; imm=A
+	seq=CALL; target=u_sub_fsub
+	seq=JMP; target=u_finish_trig_sign
+u_fatan_spec:
+	apu=CMP_TEST; imm=B_INF
+	seq=BR; cond=NOT_AUX; target=u_trig_sin_zero_nan
+	apu=SAVE_TRIG_SIGN; imm=0
+	asel=C_PI2_HI
+	apu=LOAD_C_76; imm=A
+	seq=JMP; target=u_finish_trig_sign
+
+u_sub_sqrt_1mx2:
+	# Input B = |x| (< 1). Output A = sqrt((1 - |x|) * (1 + |x|)), Z preserved = |x|
+	apu=MOV; imm=B->Z
+	apu=LOAD_IMM_A; imm=ONE
+	seq=CALL; target=u_sub_fsub
+	apu=MOV; imm=A->W
+	apu=LOAD_IMM_A; imm=ONE
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fadd
+	apu=MOV; imm=W->B
+	seq=CALL; target=u_sub_fmul
+	seq=CALL; target=u_sub_fsqrt
+	seq=RET
+
+u_fasin:
+	seq=BR; cond=B_SPEC; target=u_asin_spec
+	apu=SAVE_TRIG_SIGN; imm=0
+	apu=CMP_TEST; imm=ABS_B_GT_1
+	seq=BR; cond=AUX; target=u_ret_operr_fp
+	apu=CMP_TEST; imm=ABS_B_EQ_1
+	seq=BR; cond=AUX; target=u_asin_one
+	apu=MOV; imm=B->A
+	apu=CMP_TEST; imm=ABS_A_LT_2M22
+	seq=BR; cond=AUX; target=u_asin_small
+	seq=CALL; target=u_sub_sqrt_1mx2
+	# A = s, Z = |x|. If |x| <= s -> atan(|x|/s); else pi/2 - atan(s/|x|)
+	apu=MOV; imm=A->B
+	apu=MOV; imm=Z->A
+	apu=CMP_TEST; imm=ABS_A_GT_B
+	seq=BR; cond=AUX; target=u_asin_gt_s
+	seq=CALL; target=u_sub_fdiv
+	seq=CALL; target=u_sub_cordic_circ_vec
+	seq=JMP; target=u_finish_trig_sign
+u_asin_gt_s:
+	apu=SWAP_AB
+	seq=CALL; target=u_sub_fdiv
+	seq=CALL; target=u_sub_cordic_circ_vec
+	apu=MOV; imm=A->B
+	asel=C_PI2_HI
+	apu=LOAD_C_76; imm=A
+	seq=CALL; target=u_sub_fsub
+	seq=JMP; target=u_finish_trig_sign
+u_asin_small:
+	# |x| < 2^-22: asin(|x|) = |x| + |x|^3/6
+	apu=MOV; imm=A->Z
+	apu=MOV; imm=A->B
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fmul
+	apu=LOAD_IMM_B; imm=INV6
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fadd
+	seq=JMP; target=u_finish_trig_sign
+u_asin_one:
+	asel=C_PI2_HI
+	apu=LOAD_C_76; imm=A
+	seq=JMP; target=u_finish_trig_sign
+u_asin_spec:
+	apu=CMP_TEST; imm=B_INF
+	seq=BR; cond=NOT_AUX; target=u_trig_sin_zero_nan
+	seq=JMP; target=u_ret_operr_fp
+
+u_facos:
+	seq=BR; cond=B_SPEC; target=u_acos_spec
+	apu=SAVE_TRIG_SIGN; imm=0
+	apu=CMP_TEST; imm=ABS_B_GT_1
+	seq=BR; cond=AUX; target=u_ret_operr_fp
+	apu=CMP_TEST; imm=ABS_B_EQ_1
+	seq=BR; cond=AUX; target=u_acos_one
+	seq=CALL; target=u_sub_sqrt_1mx2
+	# A = s, Z = |x|. Compute atan(s / |x|) if s <= |x|, or pi/2 - atan(|x|/s)
+	apu=MOV; imm=Z->B
+	apu=CMP_TEST; imm=ABS_A_GT_B
+	seq=BR; cond=AUX; target=u_acos_s_gt
+	seq=CALL; target=u_sub_fdiv
+	seq=CALL; target=u_sub_cordic_circ_vec
+	# A = acos(|x|) in [0, pi/4]. If orig sign < 0, pi - A!
+	apu=SAVE_TRIG_SIGN; imm=2
+	seq=BR; cond=NOT_AUX; target=u_finish_fp
+	apu=MOV; imm=A->B
+	asel=C_PI2_HI
+	apu=LOAD_C_76; imm=A
+	exp=A_ADD; imm=1
+	seq=CALL; target=u_sub_fsub
+	seq=JMP; target=u_finish_fp
+u_acos_s_gt:
+	# s > |x|: acos(|x|) = pi/2 - atan(|x|/s), and acos(-|x|) = pi/2 + atan(|x|/s)!
+	apu=SWAP_AB
+	seq=CALL; target=u_sub_fdiv
+	seq=CALL; target=u_sub_cordic_circ_vec
+	apu=MOV; imm=A->B
+	asel=C_PI2_HI
+	apu=LOAD_C_76; imm=A
+	apu=SAVE_TRIG_SIGN; imm=2
+	seq=BR; cond=AUX; target=u_acos_neg_add
+	seq=CALL; target=u_sub_fsub
+	seq=JMP; target=u_finish_fp
+u_acos_neg_add:
+	seq=CALL; target=u_sub_fadd
+	seq=JMP; target=u_finish_fp
+u_acos_one:
+	apu=SAVE_TRIG_SIGN; imm=2
+	seq=BR; cond=AUX; target=u_acos_m1
+	apu=LOAD_IMM_A; imm=ZERO
+	seq=JMP; target=u_finish_fp
+u_acos_m1:
+	asel=C_PI2_HI
+	apu=LOAD_C_76; imm=A
+	exp=A_ADD; imm=1
+	seq=JMP; target=u_finish_fp
+u_acos_spec:
+	apu=CMP_TEST; imm=B_INF
+	seq=BR; cond=AUX; target=u_ret_operr_fp
+	apu=CMP_TEST; imm=B_NAN
+	seq=BR; cond=AUX; target=u_trig_sin_zero_nan
+	# x == +/-0 -> pi/2
+	asel=C_PI2_HI
+	apu=LOAD_C_76; imm=A
+	seq=JMP; target=u_finish_fp
+
+# ============================================================================
+# Exponentials & Hyperbolic Rotation (FETOX, FETOXM1, FTWOTOX, FTENTOX, FSINH, FCOSH, FTANH)
+# ============================================================================
+u_sub_sub_k_ln2:
+	# Computes Z - k*ln2 -> A, then hyperbolic CORDIC -> A = sinh(r), Z = cosh(r)
+	apu=PACK_EXP_N
+	asel=C_CW_LN2_0; apu=LOAD_B_RA
+	apu=SWAP_AB
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=A->B
+	apu=MOV; imm=Z->A
+	seq=CALL; target=u_sub_fsub
+	apu=MOV; imm=A->Z
+u_sub_sub_k_ln2_mid:
+	apu=PACK_EXP_N
+	asel=C_CW_LN2_1; apu=LOAD_B_RA
+	apu=SWAP_AB
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=A->B
+	apu=MOV; imm=Z->A
+	seq=CALL; target=u_sub_fsub
+	apu=MOV; imm=A->Z
+	apu=PACK_EXP_N
+	asel=C_CW_LN2_2; apu=LOAD_B_RA
+	apu=SWAP_AB
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=A->B
+	apu=MOV; imm=Z->A
+	seq=CALL; target=u_sub_fsub
+	seq=CALL; target=u_sub_cordic_hyp_rot
+	seq=RET
+
+u_sub_exp_reduce:
+	# Input B = x (|x| <= 11400). Computes k = round(x / ln2), r = x - k * ln2,
+	# then hyperbolic CORDIC -> A = sinh(r), Z = cosh(r), cw_n_q = k
+	apu=MOV; imm=B->Z
+	apu=MOV; imm=B->A
+	asel=C_LOG2_E
+	apu=LOAD_C_76; imm=1
+	seq=CALL; target=u_sub_fmul
+	apu=CW_SPLIT_N; imm=0
+	seq=JMP; target=u_sub_sub_k_ln2
+
+u_fetox:
+	seq=BR; cond=B_SPEC; target=u_exp_spec
+	apu=CMP_TEST; imm=ABS_B_GT_11400
+	seq=BR; cond=AUX; target=u_exp_huge
+	seq=CALL; target=u_sub_exp_reduce
+	# e^r = cosh(r) + sinh(r), then scale by 2^k (FSCALE using cw_n_q!)
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fadd
+	apu=FSCALE; imm=1
+	apu=SET_EXC; imm=0x300; seq=JMP; target=u_finish_fp
+u_exp_huge:
+	# Large |x| > 11400: + -> overflow (+Inf via large exp), - -> underflow (+0)
+	apu=MOV; imm=B->A
+	seq=BR; cond=A_NEG; target=u_exp_under
+	apu=LOAD_IMM_A; imm=OVFL_ONE
+	seq=JMP; target=u_finish_fp
+u_exp_under:
+	apu=LOAD_IMM_A; imm=UNFL_ONE
+	seq=JMP; target=u_finish_fp
+u_exp_spec:
+	apu=CMP_TEST; imm=B_NAN
+	seq=BR; cond=AUX; target=u_trig_sin_zero_nan
+	apu=CMP_TEST; imm=B_INF
+	seq=BR; cond=NOT_AUX; target=u_exp_zero
+	# +/-Inf: +Inf -> +Inf, -Inf -> +0
+	seq=BR; cond=B_NEG; target=u_exp_minf
+	apu=LOAD_IMM_A; imm=PINF
+	seq=JMP; target=u_finish_fp
+u_exp_minf:
+	apu=LOAD_IMM_A; imm=ZERO
+	seq=JMP; target=u_finish_fp
+u_exp_zero:
+	apu=LOAD_IMM_A; imm=ONE
+	seq=JMP; target=u_finish_fp
+
+u_fetoxm1:
+	seq=BR; cond=B_SPEC; target=u_expm1_spec
+	apu=MOV; imm=B->A
+	apu=CMP_TEST; imm=ABS_A_LE_035
+	seq=BR; cond=NOT_AUX; target=u_expm1_general
+	apu=CMP_TEST; imm=ABS_A_LT_2M11
+	seq=BR; cond=AUX; target=u_expm1_taylor
+	# 2^-11 <= |x| <= 0.35: e^x - 1 = (cosh(x) + sinh(x)) - 1 (>= 65 bits exact!)
+	seq=CALL; target=u_sub_cordic_hyp_rot
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fadd
+	apu=LOAD_IMM_B; imm=ONE
+	seq=CALL; target=u_sub_fsub
+	apu=SET_EXC; imm=0x300; seq=JMP; target=u_finish_fp
+u_expm1_taylor:
+	# |x| < 2^-11: Horner x + x^2*(1/2 + x*(1/6 + x*(1/24 + x*(1/120))))
+	apu=MOV; imm=A->Z
+	apu=LOAD_IMM_B; imm=INV120
+	seq=CALL; target=u_sub_fmul
+	apu=LOAD_IMM_B; imm=INV24
+	seq=CALL; target=u_sub_fadd
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fmul
+	apu=LOAD_IMM_B; imm=INV6
+	seq=CALL; target=u_sub_fadd
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fmul
+	apu=LOAD_IMM_B; imm=HALF
+	seq=CALL; target=u_sub_fadd
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fadd
+	apu=SET_EXC; imm=0x300; seq=JMP; target=u_finish_fp
+u_expm1_general:
+	apu=CMP_TEST; imm=ABS_B_GT_11400
+	seq=BR; cond=AUX; target=u_expm1_huge
+	seq=CALL; target=u_sub_exp_reduce
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fadd
+	apu=FSCALE; imm=1
+	apu=LOAD_IMM_B; imm=ONE
+	seq=CALL; target=u_sub_fsub
+	apu=SET_EXC; imm=0x300; seq=JMP; target=u_finish_fp
+u_expm1_huge:
+	apu=MOV; imm=B->A
+	seq=BR; cond=A_NEG; target=u_expm1_m1_inex
+	apu=LOAD_IMM_A; imm=OVFL_ONE
+	seq=JMP; target=u_finish_fp
+u_expm1_m1_inex:
+	apu=LOAD_IMM_A; imm=ONE_M_EPS
+	exp=A_NEG
+	seq=JMP; target=u_finish_fp
+u_expm1_m1:
+	apu=LOAD_IMM_A; imm=M_ONE
+	seq=JMP; target=u_finish_fp
+u_expm1_spec:
+	apu=CMP_TEST; imm=B_NAN
+	seq=BR; cond=AUX; target=u_trig_sin_zero_nan
+	apu=CMP_TEST; imm=B_INF
+	seq=BR; cond=NOT_AUX; target=u_trig_sin_zero_nan
+	seq=BR; cond=B_NEG; target=u_expm1_m1
+	apu=LOAD_IMM_A; imm=PINF
+	seq=JMP; target=u_finish_fp
+
+u_ftwotox:
+	seq=BR; cond=B_SPEC; target=u_exp_spec
+	apu=CMP_TEST; imm=ABS_B_GT_16500
+	seq=BR; cond=AUX; target=u_twotox_huge
+	# k = round(x), f = x - k; if f == 0 -> exact 2^k!
+	apu=MOV; imm=B->A
+	apu=MOV; imm=B->Z
+	apu=CW_SPLIT_N; imm=0
+	apu=MOV; imm=A->B
+	apu=MOV; imm=Z->A
+	seq=CALL; target=u_sub_fsub
+	seq=BR; cond=A_ZERO; target=u_twotox_exact
+	# r = f * ln2 (152-bit: f * ln2_hi + f * ln2_lo)
+	apu=MOV; imm=A->Z
+	asel=C_LN2_HI
+	apu=LOAD_C_76; imm=1
+	exp=B_ADD; imm=-1
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=A->W
+	asel=C_LN2_LO; apu=MOV; imm=Z->A
+	apu=LOAD_C_76; imm=1
+	exp=B_ADD; imm=-77
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=W->B
+	seq=CALL; target=u_sub_fadd
+	seq=CALL; target=u_sub_cordic_hyp_rot
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fadd
+	apu=FSCALE; imm=1
+	apu=SET_EXC; imm=0x300; seq=JMP; target=u_finish_fp
+u_twotox_exact:
+	apu=LOAD_IMM_A; imm=ONE
+	apu=FSCALE; imm=1
+	apu=SET_EXC; imm=0x02
+	seq=JMP; target=u_finish_fp
+u_twotox_huge:
+	# >16500 overflows/underflows cleanly
+	apu=MOV; imm=B->A
+	seq=BR; cond=A_NEG; target=u_exp_under
+	apu=LOAD_IMM_A; imm=OVFL_ONE
+	seq=JMP; target=u_finish_fp
+
+u_ftentox:
+	seq=BR; cond=B_SPEC; target=u_exp_spec
+	apu=CMP_TEST; imm=ABS_B_GT_11400
+	seq=BR; cond=AUX; target=u_twotox_huge
+	# k = round(x * log2(10)), r = x * ln(10) - k * ln(2)
+	apu=MOV; imm=B->Z
+	apu=MOV; imm=B->A
+	asel=C_LOG2_10
+	apu=LOAD_C_76; imm=1
+	exp=B_ADD; imm=1
+	seq=CALL; target=u_sub_fmul
+	apu=CW_SPLIT_N; imm=0
+	# Z = x, cw_n_q = k. Compute x*ln(10)_HI - k*ln(2)_HI before adding low terms
+	seq=CALL; target=u_sub_tentox_hi_lo
+	apu=PACK_EXP_N
+	asel=C_CW_LN2_0; apu=LOAD_B_RA
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=A->B
+	apu=MOV; imm=Z->A
+	seq=CALL; target=u_sub_fsub
+	seq=CALL; target=u_sub_tentox_tail
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fadd
+	apu=FSCALE; imm=1
+	seq=JMP; target=u_finish_fp
+
+u_fsinh:
+	seq=BR; cond=B_SPEC; target=u_trig_sin_zero_nan
+	apu=SAVE_TRIG_SIGN; imm=0
+	apu=MOV; imm=B->A
+	apu=CMP_TEST; imm=ABS_A_LE_035
+	seq=BR; cond=NOT_AUX; target=u_sinh_general
+	seq=CALL; target=u_sub_cordic_hyp_rot
+	seq=JMP; target=u_finish_trig_sign
+u_sinh_general:
+	apu=CMP_TEST; imm=ABS_B_GT_11400
+	seq=BR; cond=AUX; target=u_sinh_huge
+	# Compute e^|x|/2 - e^-|x|/2
+	seq=CALL; target=u_sub_exp_reduce
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fadd
+	# A = e^r, cw_n_q = k -> save e^|x|/2 in W (with FSCALE(k-1)), or check if |x| > 45
+	exp=CW_ADD; imm=-1
+	apu=FSCALE; imm=1
+	# Check if orig |x| > 45 (cw_n_q > 64 -> exp_a >= 64)
+	apu=CMP_TEST; imm=EXP_A_GE_64
+	seq=BR; cond=AUX; target=u_finish_trig_sign
+	# Compute 1 / (4 * e^|x|/2) = e^-|x|/2
+	apu=MOV; imm=A->Z
+	apu=MOV; imm=A->B
+	apu=LOAD_IMM_A; imm=ONE
+	seq=CALL; target=u_sub_fdiv
+	exp=A_ADD; imm=-2
+	apu=MOV; imm=A->B
+	apu=MOV; imm=Z->A
+	seq=CALL; target=u_sub_fsub
+	seq=JMP; target=u_finish_trig_sign
+u_sinh_huge:
+	apu=LOAD_IMM_A; imm=OVFL_ONE
+	seq=JMP; target=u_finish_trig_sign
+
+u_fcosh:
+	seq=BR; cond=B_SPEC; target=u_cosh_spec
+	apu=MOV; imm=|B|->B
+	apu=MOV; imm=B->A
+	apu=CMP_TEST; imm=ABS_A_LE_035
+	seq=BR; cond=NOT_AUX; target=u_cosh_general
+	seq=CALL; target=u_sub_cordic_hyp_rot
+	apu=MOV; imm=Z->A
+	seq=JMP; target=u_finish_fp
+u_cosh_general:
+	apu=CMP_TEST; imm=ABS_B_GT_11400
+	seq=BR; cond=AUX; target=u_cosh_huge
+	seq=CALL; target=u_sub_exp_reduce
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fadd
+	exp=CW_ADD; imm=-1
+	apu=FSCALE; imm=1
+	apu=CMP_TEST; imm=EXP_A_GE_64
+	seq=BR; cond=AUX; target=u_finish_fp
+	apu=MOV; imm=A->Z
+	apu=MOV; imm=A->B
+	apu=LOAD_IMM_A; imm=ONE
+	seq=CALL; target=u_sub_fdiv
+	exp=A_ADD; imm=-2
+	apu=MOV; imm=A->B
+	apu=MOV; imm=Z->A
+	seq=CALL; target=u_sub_fadd
+	seq=JMP; target=u_finish_fp
+u_cosh_huge:
+	apu=LOAD_IMM_A; imm=OVFL_ONE
+	seq=JMP; target=u_finish_fp
+u_cosh_spec:
+	apu=CMP_TEST; imm=B_INF
+	seq=BR; cond=NOT_AUX; target=u_trig_cos_zero_nan
+	apu=LOAD_IMM_A; imm=PINF
+	seq=JMP; target=u_finish_fp
+
+u_ftanh:
+	seq=BR; cond=B_SPEC; target=u_tanh_spec
+	apu=SAVE_TRIG_SIGN; imm=0
+	apu=MOV; imm=B->A
+	apu=CMP_TEST; imm=ABS_A_LT_2M22
+	seq=BR; cond=AUX; target=u_tanh_small
+	apu=CMP_TEST; imm=ABS_A_LE_035
+	seq=BR; cond=NOT_AUX; target=u_tanh_general
+	seq=CALL; target=u_sub_cordic_hyp_rot
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fdiv
+	seq=JMP; target=u_finish_trig_sign
+u_tanh_small:
+	seq=CALL; target=u_circ_vec_taylor
+	seq=JMP; target=u_finish_trig_sign
+u_tanh_general:
+	apu=CMP_TEST; imm=ABS_B_GT_45
+	seq=BR; cond=AUX; target=u_tanh_sat
+	# 1 - 2 / (e^(2|x|) + 1)
+	exp=B_ADD; imm=1
+	seq=CALL; target=u_sub_exp_reduce
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fadd
+	apu=FSCALE; imm=1
+	apu=LOAD_IMM_B; imm=ONE
+	seq=CALL; target=u_sub_fadd
+	apu=MOV; imm=A->B
+	apu=LOAD_IMM_A; imm=TWO
+	seq=CALL; target=u_sub_fdiv
+	apu=MOV; imm=A->B
+	apu=LOAD_IMM_A; imm=ONE
+	seq=CALL; target=u_sub_fsub
+	seq=JMP; target=u_finish_trig_sign
+u_tanh_sat:
+	apu=LOAD_IMM_A; imm=ONE_M_EPS
+	seq=JMP; target=u_finish_trig_sign
+u_tanh_spec:
+	apu=CMP_TEST; imm=B_INF
+	seq=BR; cond=NOT_AUX; target=u_trig_sin_zero_nan
+	apu=SAVE_TRIG_SIGN; imm=0
+	apu=LOAD_IMM_A; imm=ONE
+	seq=JMP; target=u_finish_trig_sign
+
+# ============================================================================
+# Logarithms & Inverse Hyperbolic (FLOGN, FLOGNP1, FLOG10, FLOG2, FATANH)
+# ============================================================================
+u_sub_ln_m:
+	# Input B > 0 (finite normal). Splits B -> cw_n_q = k, A = ln(m)
+	apu=MOV; imm=B->A
+	apu=LOG_SPLIT
+	apu=MOV; imm=A->Z
+	apu=LOAD_IMM_B; imm=ONE
+	seq=CALL; target=u_sub_fsub
+	apu=MOV; imm=A->W
+	apu=MOV; imm=Z->A
+	apu=LOAD_IMM_B; imm=ONE
+	seq=CALL; target=u_sub_fadd
+	apu=MOV; imm=A->B
+	apu=MOV; imm=W->A
+	seq=CALL; target=u_sub_fdiv
+	seq=CALL; target=u_sub_cordic_hyp_vec
+	seq=BR; cond=A_ZERO; target=u_ln_m_zero
+	exp=A_ADD; imm=1
+	seq=RET
+u_ln_m_zero:
+	seq=RET; exp=A_ABS
+
+u_sub_logn_core:
+	seq=CALL; target=u_sub_ln_m
+	apu=MOV; imm=A->Z
+	# Save ln(m) in Z, compute k * ln(2) using 152-bit ln(2)
+	apu=PACK_EXP_N
+	asel=C_CW_LN2_0; apu=LOAD_B_RA
+	apu=SWAP_AB
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=A->B
+	apu=MOV; imm=Z->A
+	seq=CALL; target=u_sub_fadd
+	apu=MOV; imm=A->Z
+	apu=PACK_EXP_N
+	asel=C_CW_LN2_1; apu=LOAD_B_RA
+	apu=SWAP_AB
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=A->B
+	apu=MOV; imm=Z->A
+	seq=CALL; target=u_sub_fadd
+	apu=MOV; imm=A->Z
+	apu=PACK_EXP_N
+	asel=C_CW_LN2_2; apu=LOAD_B_RA
+	apu=SWAP_AB
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=A->B
+	apu=MOV; imm=Z->A
+	seq=CALL; target=u_sub_fadd
+	seq=RET
+
+u_flogn:
+	seq=BR; cond=B_SPEC; target=u_log_spec
+	seq=BR; cond=B_NEG; target=u_ret_operr_fp
+	seq=CALL; target=u_sub_logn_core
+	seq=JMP; target=u_finish_fp
+u_log_spec:
+	apu=CMP_TEST; imm=B_NAN
+	seq=BR; cond=AUX; target=u_trig_sin_zero_nan
+	apu=CMP_TEST; imm=B_ZERO_OR_SPEC
+	seq=BR; cond=B_ZERO; target=u_log_dz
+	seq=BR; cond=B_NEG; target=u_ret_operr_fp
+	apu=LOAD_IMM_A; imm=PINF
+	seq=JMP; target=u_finish_fp
+u_log_dz:
+	apu=LOAD_IMM_A; imm=NINF
+	apu=SET_EXC; imm=0x04
+	seq=JMP; target=u_finish_fp
+
+u_flog2:
+	seq=BR; cond=B_SPEC; target=u_log_spec
+	seq=BR; cond=B_NEG; target=u_ret_operr_fp
+	seq=CALL; target=u_sub_ln_m
+	asel=C_LOG2_E
+	apu=LOAD_C_76; imm=1
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=A->Z
+	apu=PACK_EXP_N
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fadd
+	seq=JMP; target=u_finish_fp
+
+u_flog10:
+	seq=BR; cond=B_SPEC; target=u_log_spec
+	seq=BR; cond=B_NEG; target=u_ret_operr_fp
+	apu=CMP_TEST; imm=B_LOG10_INEX
+	seq=BR; cond=NOT_AUX; target=u_flog10_go
+	apu=SET_EXC; imm=0x02
+u_flog10_go:
+	seq=CALL; target=u_sub_logn_core
+	asel=C_LN10_HI
+	apu=LOAD_C_76; imm=1
+	exp=B_ADD; imm=1
+	seq=CALL; target=u_sub_fdiv
+	apu=SET_EXC; imm=0x300; seq=JMP; target=u_finish_fp
+
+u_flognp1:
+	seq=BR; cond=B_SPEC; target=u_lognp1_spec
+	apu=CMP_TEST; imm=B_LT_M1
+	seq=BR; cond=AUX; target=u_ret_operr_fp
+	apu=CMP_TEST; imm=B_EQ_M1
+	seq=BR; cond=AUX; target=u_log_dz
+	apu=MOV; imm=B->A
+	apu=CMP_TEST; imm=ABS_A_LT_2M22
+	seq=BR; cond=AUX; target=u_lognp1_small
+	apu=CMP_TEST; imm=FLOGNP1_SMALL
+	seq=BR; cond=AUX; target=u_lognp1_direct
+	apu=LOAD_IMM_A; imm=ONE
+	seq=CALL; target=u_sub_fadd
+	apu=MOV; imm=A->B
+	seq=CALL; target=u_sub_logn_core
+	seq=JMP; target=u_finish_fp
+u_lognp1_small:
+	# |x| < 2^-22: ln(1+x) = x + x^2*(x/3 - 1/2)
+	apu=MOV; imm=A->Z
+	apu=LOAD_IMM_B; imm=INV3
+	seq=CALL; target=u_sub_fmul
+	apu=LOAD_IMM_B; imm=HALF
+	seq=CALL; target=u_sub_fsub
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fadd
+	seq=JMP; target=u_finish_fp
+u_lognp1_direct:
+	apu=MOV; imm=B->Z
+	apu=LOAD_IMM_A; imm=TWO
+	seq=CALL; target=u_sub_fadd
+	apu=MOV; imm=A->B
+	apu=MOV; imm=Z->A
+	seq=CALL; target=u_sub_fdiv
+	seq=CALL; target=u_sub_cordic_hyp_vec
+	seq=BR; cond=A_ZERO; target=u_finish_fp
+	exp=A_ADD; imm=1
+	seq=JMP; target=u_finish_fp
+u_lognp1_spec:
+	apu=CMP_TEST; imm=B_NAN
+	seq=BR; cond=AUX; target=u_trig_sin_zero_nan
+	apu=CMP_TEST; imm=B_INF
+	seq=BR; cond=NOT_AUX; target=u_trig_sin_zero_nan
+	seq=BR; cond=B_NEG; target=u_ret_operr_fp
+	apu=LOAD_IMM_A; imm=PINF
+	seq=JMP; target=u_finish_fp
+
+u_fatanh:
+	seq=BR; cond=B_SPEC; target=u_atanh_spec
+	apu=SAVE_TRIG_SIGN; imm=0
+	apu=CMP_TEST; imm=ABS_B_GT_1
+	seq=BR; cond=AUX; target=u_ret_operr_fp
+	apu=CMP_TEST; imm=ABS_B_EQ_1
+	seq=BR; cond=AUX; target=u_atanh_dz
+	apu=CMP_TEST; imm=ABS_B_LE_HALF
+	seq=BR; cond=NOT_AUX; target=u_atanh_gt_half
+	apu=MOV; imm=B->A
+	seq=CALL; target=u_sub_cordic_hyp_vec
+	seq=JMP; target=u_finish_trig_sign
+u_atanh_gt_half:
+	apu=MOV; imm=B->Z
+	apu=LOAD_IMM_A; imm=ONE
+	seq=CALL; target=u_sub_fsub
+	apu=MOV; imm=A->W
+	apu=LOAD_IMM_A; imm=ONE
+	apu=MOV; imm=Z->B
+	seq=CALL; target=u_sub_fadd
+	apu=MOV; imm=W->B
+	seq=CALL; target=u_sub_fdiv
+	apu=MOV; imm=A->B
+	seq=CALL; target=u_sub_logn_core
+	exp=A_ADD; imm=-1
+	seq=JMP; target=u_finish_trig_sign
+u_atanh_dz:
+	apu=LOAD_IMM_A; imm=PINF
+	apu=SAVE_TRIG_SIGN; imm=1
+	apu=SET_EXC; imm=0x04
+	seq=JMP; target=u_finish_fp
+u_atanh_spec:
+	apu=CMP_TEST; imm=B_INF
+	seq=BR; cond=AUX; target=u_ret_operr_fp
+	seq=JMP; target=u_trig_sin_zero_nan
