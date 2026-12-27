@@ -103,17 +103,22 @@ assign dbg_a      = system.cpu_a;
 assign dbg_fc     = system.cpu_fc;
 assign dbg_rw     = system.cpu_rw;
 assign dbg_berr   = ~system.berr_n;
-`ifndef FALCON_CPU060
-// the AP68030's own state (not in the ap040/ap060 builds)
+`ifdef FALCON_MC68030
 assign dbg_sr     = system.cpu.dbg_sr;
-assign dbg_state  = system.cpu.dbg_state;
-assign dbg_owner  = {system.cpu.memsys.own_ifetch, 1'b0, system.cpu.memsys.owner};
-assign dbg_cfc    = {system.cpu.core.i_fc, system.cpu.core.d_fc};
-`else
+assign dbg_state  = 8'd0;
+assign dbg_owner  = '0;
+assign dbg_cfc    = '0;
+`elsif FALCON_CPU060
 assign dbg_sr     = 16'd0;
 assign dbg_state  = 8'd0;
 assign dbg_owner  = '0;
 assign dbg_cfc    = '0;
+`else
+// the AP68030's own state (not in the other builds)
+assign dbg_sr     = system.cpu.dbg_sr;
+assign dbg_state  = system.cpu.dbg_state;
+assign dbg_owner  = {system.cpu.memsys.own_ifetch, 1'b0, system.cpu.memsys.owner};
+assign dbg_cfc    = {system.cpu.core.i_fc, system.cpu.core.d_fc};
 `endif
 assign dbg_dev_stb  = system.dev_stb;
 assign dbg_dev_addr = {system.dev_addr, 1'b0};
@@ -137,6 +142,7 @@ assign dbg_fpu_present = system.fpu_present;
 reg ser_loop;
 initial ser_loop = $test$plusargs("serloop") != 0;
 `ifndef FALCON_CPU060
+`ifndef FALCON_MC68030
 // bus fault frames stacked and rerun, for the ASV user-mode fault hunt (the AP68030's
 // state machine: not in the ap040/ap060 builds)
 reg [63:0] tr_clk = 0;
@@ -179,6 +185,7 @@ always @(posedge clk) begin
 		end
 	end
 end
+`endif
 `endif
 
 wire        DDRAM_BUSY, DDRAM_DOUT_READY, DDRAM_RD, DDRAM_WE;
@@ -290,13 +297,15 @@ end
 // could not avoid (credit), fetches let through by the AP68030's guard
 // against a stop that never ends, scans given up (falcon_pipescan)
 integer n_credit = 0, n_starve = 0, n_gone = 0, lag_max = 0;   // lag: words the scan is behind the queue head
+always @(posedge clk) n_credit <= n_credit + system.cpu_credit;
+`ifndef FALCON_MC68030
 always @(posedge clk) begin
-	n_credit <= n_credit + system.cpu_credit;
 	if (system.cpu_ce && system.cpu.core.stop_starve) n_starve <= n_starve + 1;
 	if (system.cpu_ce && system.pipescan.act && system.pipescan.gone && !system.pipescan.flush) n_gone <= n_gone + 1;
 	if (system.cpu_ce && system.pipescan.act && !system.pipescan.flush && $signed(system.pipescan.off) < 0 &&
 	    -($signed(system.pipescan.off) / 2) > lag_max) lag_max <= -($signed(system.pipescan.off) / 2);
 end
+`endif
 final $display("CPU clock: %s, debt peak %0d, forgiven %0d, held %0d; credit %0d, stop guard %0d, scans lost %0d, scan lag %0d words",
                system.cpu_fmode ? "Falcon" : "turbo", system.cpuclk.debt_peak,
                system.cpuclk.forgiven, system.cpuclk.held, n_credit, n_starve, n_gone, lag_max);

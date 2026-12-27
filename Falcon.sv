@@ -227,7 +227,8 @@ hps_io #(.CONF_STR(CONF_STR), .CONF_STR_BRAM(1), .VDNUM(7)) hps_io
 ///////////////////////   CLOCKS   ///////////////////////////////
 
 wire clk_sys;   // 32 MHz: CPU, chipset, DSP, DDR3
-wire clk_cpu;   // 50 MHz: the ap060 build's processor (asynchronous to clk_sys, Falcon.sdc)
+wire clk_cpu;   // 50 MHz: the ap060 build's processor (asynchronous to clk_sys, Falcon.sdc);
+                // FALCON_MC68030: 64 MHz, twice clk_sys and in phase with it
 wire pll_locked;
 pll pll
 (
@@ -272,6 +273,7 @@ always @(posedge clk_sys) if (cold_reset)
 wire      tt_mode = 0;
 wire [1:0] ttram_sel = 0;
 `endif
+// (With the 68882 in the FPGA, FALCON_MC68882, fpu_ok is always set.)
 // A TT has a 68882, and TOS 3.06 does not start right when it appears late: after power
 // on the machine waits for the HPS service (tools/falcon_fpu), four seconds at most, so
 // the service may be started as the core is.

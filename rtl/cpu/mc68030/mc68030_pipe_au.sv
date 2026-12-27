@@ -58,7 +58,8 @@ module mc68030_pipe_au
 	output wire        [31:0] pipe_next_pc,
 	output wire               pipe_stage_c_fault,
 	output wire               pipe_stage_b_fault,
-	output wire               pipe_ext_flt_latched
+	output wire               pipe_ext_flt_latched,
+	output wire         [1:0] pipe_ext_take      // extension words consumed in this clock (with ce)
 );
 
 	// -----------------------------------------------------------------------
@@ -113,6 +114,10 @@ module mc68030_pipe_au
 
 	wire ext_flt_comb = (consume_ext16_req && c_valid_q && flt_c_q) ||
 	                    (consume_ext32_req && ((c_valid_q && flt_c_q) || (b_valid_q && flt_b_q)));
+
+	assign pipe_ext_take = (pipe_restore_en || do_pc_redirect || ext_flt_comb) ? 2'd0 :
+	                       (consume_ext16_req && c_valid_q)                     ? 2'd1 :
+	                       (consume_ext32_req && c_valid_q && b_valid_q)        ? 2'd2 : 2'd0;
 
 	// Prefetch request & outputs (3-stage D/C/B pipe: fetch only when Stage B & holding latch empty)
 	wire room_for_fetch = !b_valid_q && (h_cnt_q == 2'd0);

@@ -2,11 +2,14 @@
 
 Atari Falcon030 core for MiSTer (DE10-Nano).
 
-- CPU: [AP68030](https://github.com/apolkosnik/AP68030), a pin-level MC68030
-  (caches, PMMU), in `rtl/AP68030`; the ap040/ap060 variants use
+- CPU: the MC68030 (caches, PMMU) of
+  [MacIIfx_MiSTer](https://github.com/apolkosnik/MacIIfx_MiSTer) by bender65816,
+  in `rtl/cpu/mc68030`, and its MC68882 in `rtl/fpu/mc68882` (`docs/MC68030.md`).
+  The [AP68030](https://github.com/apolkosnik/AP68030) they replaced is still in
+  `rtl/AP68030`; the ap040/ap060 variants use
   [AP68040](https://github.com/apolkosnik/AP68040) (`rtl/AP68040`) and
   [AP68060](https://github.com/apolkosnik/AP68060) (`rtl/AP68060`).  The
-  three cores are copied in (their `rtl/`, LICENSE and README), not
+  three AP cores are copied in (their `rtl/`, LICENSE and README), not
   submodules: AP68030 at 31a229e (main), AP68040 at e238c62 and AP68060 at
   cb171a4 (branch icsnoop: main with the instruction-cache self-snoop).  Their tests live in their own repositories.
 - Chipset: written for this core, with the
@@ -18,14 +21,17 @@ Atari Falcon030 core for MiSTer (DE10-Nano).
 Status: tested on hardware. In full-system simulation (Verilator, the real
 RTL, EmuTOS 1.4) the machine boots to the GEM desktop from floppy, IDE and
 SCSI disks, with keyboard and mouse input, matching Hatari's boot frame by
-frame.  The complete core fits (92% of the logic) and meets timing at 32 MHz.
+frame.  With the AP68030 the complete core fits (92% of the logic) and meets
+timing at 32 MHz; with the MC68030 and MC68882 it has been simulated only, not
+built with Quartus or run on a MiSTer (`docs/MC68030.md`).
 
 ## What is in the FPGA
 
 | Part | Module | Notes |
 |------|--------|-------|
-| 68030 | `rtl/AP68030` | 32 MHz core clock (twice a stock Falcon) |
-| 68882 FPU | `falcon_fpu_bridge`, `tools/falcon_fpu` | the coprocessor interface in the FPGA, the arithmetic on the ARM (Hatari's 68882 emulation): `docs/FPU_ARM.md` |
+| 68030 | `rtl/cpu/mc68030` | 32 MHz core clock (twice a stock Falcon) |
+| 68882 FPU | `rtl/fpu/mc68882` | FalconFPU and TT030: in the FPGA, on the 68030's coprocessor interface |
+| 68882 FPU on the ARM (AP68030 builds) | `falcon_fpu_bridge`, `tools/falcon_fpu` | the coprocessor interface in the FPGA, the arithmetic on the ARM (Hatari's 68882 emulation): `docs/FPU_ARM.md` |
 | Bus, decode, interrupts | `falcon_system`, `falcon_cpubus` | Falcon 24-bit map, Hatari's bus-error rules incl. STE-compatible bus mode |
 | ST-RAM, ROM | `falcon_memarb` | 4 or 14 MB in the HPS DDR3 (no SDRAM board needed) |
 | COMBEL | `falcon_combel` | $FF8001/6/7, DIP switches, Jaguar pads |
@@ -66,15 +72,15 @@ with any Main.
 
 ### 68882 FPU
 
-A 68882 does not fit in the FPGA; the core answers the 68030's coprocessor
+`FalconFPU.qpf` and `TT030.qpf` have the 68882 in the FPGA: nothing to install.
+The rest of this section is for cores built with the AP68030, as those in
+`releases/`, where the ARM is the FPU: the core answers the 68030's coprocessor
 interface and the program `falcon_fpu` executes the instructions on the ARM
 (Hatari's 68882 emulation; design and measurements in `docs/FPU_ARM.md`).
 Main starts it with the core and stops it before another core is loaded:
 
-1. Use a core with the bridge: one built from `FalconFPU.qpf`
-   (`./scripts/build.sh FalconFPU`), or `releases/Falcon-fpu_20261008.rbf`
-   (it also has the NVRAM store below).  `Falcon.qpf` builds the core
-   without it.
+1. Use a core with the bridge, as `releases/Falcon-fpu_20261008.rbf` (it also
+   has the NVRAM store below).
 2. Copy `releases/falcon_fpu` to `/media/fat/` and make it executable.
 3. Use `releases/MiSTer_falcon_fpu.bin` as Main: the configuration-menu Main
    below plus the FPU service (`extra/falcon_fpu_main.patch`, on top of
@@ -202,21 +208,20 @@ receive and audio output. Physical audio input has not yet been tested.
 
 ```
 git clone <this repo>
-./scripts/build.sh              # Falcon.qpf, the AP68030; prints TIMING MET / FAILED
-./scripts/build.sh FalconFPU    # FalconFPU.qpf, the AP68030 with the ARM FPU bridge
+./scripts/build.sh              # Falcon.qpf, the MC68030; prints TIMING MET / FAILED
+./scripts/build.sh FalconFPU    # FalconFPU.qpf, the MC68030 with the MC68882
 ./scripts/build.sh Falcon040    # Falcon040.qpf, the AP68040
 ./scripts/build.sh Falcon060    # Falcon060.qpf, the AP68060
-./scripts/build.sh TT030        # TT030.qpf, the Atari TT030 (AP68030, no DSP)
+./scripts/build.sh TT030        # TT030.qpf, the Atari TT030 (MC68030, MC68882, no DSP)
 QUARTUS=/path/to/intelFPGA_lite/17.0/quartus ./scripts/build.sh   # another install
 ```
 
 There is one Quartus project per processor, each with the DSP56001 and the
-whole chipset: `Falcon.qpf`, `FalconFPU.qpf` (the AP68030 with the 68882
-through the ARM FPU bridge), `Falcon040.qpf`, `Falcon060.qpf`; and
-`TT030.qpf`, an Atari TT030 from the same source (the AP68030 with the ARM
-FPU bridge, no DSP or IDE).  The `.qsf` files source `Falcon_common.tcl` (device, pins, the MiSTer framework,
+whole chipset: `Falcon.qpf`, `FalconFPU.qpf` (the MC68030 with the MC68882), `Falcon040.qpf`, `Falcon060.qpf`; and
+`TT030.qpf`, an Atari TT030 from the same source (the MC68030 with the
+MC68882, no DSP or IDE).  The `.qsf` files source `Falcon_common.tcl` (device, pins, the MiSTer framework,
 fitter options) and `files.qip` (the chipset), each adds its processor
-(`files_030.qip`, `files_040.qip`, `files_060.qip`) and sets its own
+(`files_mc68030.qip`, `files_mc68882.qip`, `files_030.qip`, `files_040.qip`, `files_060.qip`) and sets its own
 optimization settings and seed.  The result is `output_files/<project>.rbf`,
 the log `output_files/<project>.build.log`.  The projects share `db/` and
 `output_files/`: build one at a time in one checkout.
@@ -232,7 +237,7 @@ it was: Quartus rewrites the project file when it closes it, including the
 devices for bring-up builds (`NO_IDE`, `NO_FDC`, `NO_DSP`, ...).
 
 The ap060 variant puts the [AP68060](https://github.com/apolkosnik/AP68060)
-(a pipelined 68060) in place of the AP68030, on its own bus bridge
+(a pipelined 68060) in place of the 68030, on its own bus bridge
 (`rtl/falcon/falcon_cpubus060.sv`, the synchronous 68060 bus with
 invalidate-only snooping of the DMA writes).  The processor runs at 50 MHz
 with its bus at the same speed (BCLK = CLK) in every OSD CPU mode (no
@@ -278,7 +283,9 @@ FALCON_BRINGUP=NO_DSP ./scripts/build.sh Falcon040   # without the DSP
 - Persistence: `MAIN=/path/to/Main_MiSTer_falcon tb/nvram_store/run.sh` links
   the production Main save/load implementation to the real `hps_io`, NVRAM
   and persistence-controller RTL, using temporary files for storage.
-- Full system: `tb/system/build.sh` (`BRINGUP="CPU060" OBJ=obj_060` for the
+- The MC68030 and MC68882: `tb/mc68030/run.sh`, `tb/mc68030/system.sh`.
+- Full system: `tb/system/build.sh` (`BRINGUP="MC68030 MC68882" OBJ=obj_mc` for
+  the Falcon and TT030 projects' processor and FPU; `BRINGUP="CPU060" OBJ=obj_060` for the
   ap060 variant, `BRINGUP="CPU040" OBJ=obj_040` for the ap040; add `NO_DSP`
   to leave the DSP out), then
   `tb/system/obj_dir/Vtb_top +rom=<emutos.hex> --ms 25000 --ide0 disk.img --frames out`

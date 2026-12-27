@@ -1,0 +1,13 @@
+# The MC68882 of the MacIIfx core (FalconFPU.qsf, TT030.qsf) on the processor's pins, in
+# place of the ARM bridge.  Its microcode is rtl/fpu/mc68882/rom, made by
+# tools/ucode/mc68882_uasm.py.
+set_global_assignment -name VERILOG_MACRO "FALCON_MC68882=1"
+set_global_assignment -name SOURCE_FILE rtl/fpu/mc68882/rom/mc68882_ucode.memh
+set_global_assignment -name SOURCE_FILE rtl/fpu/mc68882/rom/mc68882_ctrl.memh
+set_global_assignment -name SOURCE_FILE rtl/fpu/mc68882/rom/mc68882_const.memh
+set_global_assignment -name SEARCH_PATH rtl/fpu/mc68882
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/fpu/mc68882/mc68882_pkg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/fpu/mc68882/mc68882_reg_rom.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/fpu/mc68882/mc68882_apu.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/fpu/mc68882/mc68882_cir_biu.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/fpu/mc68882/mc68882_top.sv

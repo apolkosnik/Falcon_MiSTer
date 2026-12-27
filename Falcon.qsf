@@ -9,8 +9,8 @@
 # --------------------------------------------------------------------------
 
 
-# Falcon.qpf: the Falcon030 with the AP68030 (its bus bridge, Falcon bus
-# timing, the line cache), no FPU (FalconFPU.qpf has the ARM bridge's).
+# Falcon.qpf: the Falcon030 with the MacIIfx core's MC68030 (the Falcon's bus
+# bridge and bus timing, the line cache), no FPU (FalconFPU.qpf has a 68882).
 
 source Falcon_common.tcl
 # the HPS pins (set_hps_location_assignment is a .qsf command: Quartus does
@@ -25,8 +25,8 @@ set_global_assignment -name REMOVE_REDUNDANT_LOGIC_CELLS ON
 set_global_assignment -name ALM_REGISTER_PACKING_EFFORT MEDIUM
 set_global_assignment -name SEED 9
 
-# no FPU: the ARM bridge left out (coprocessor cycles end in a bus error)
+# no FPU: coprocessor cycles end in a bus error
 set_global_assignment -name VERILOG_MACRO "FALCON_NO_FPU=1"
 
-source files_030.qip
+source files_mc68030.qip
 source files.qip

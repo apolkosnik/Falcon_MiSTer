@@ -10,7 +10,7 @@ module mc68030_cache_biu
 ) (
 	input  wire               clk_80,
 	input  wire               clk_40,
-	input  wire               ce,
+	input  wire               ce_in,    // the processor's clock enable (sampled at posedge clk_40)
 	input  wire               reset,
 
 	// Cache control & external DMA snoop invalidation
@@ -399,8 +399,18 @@ module mc68030_cache_biu
 		clk40_tog_d <= clk40_tog;
 	end
 
-	wire ph_negedge40 = (clk40_tog != clk40_tog_d); // odd states S1, S3, S5
-	wire ph_posedge40 = (clk40_tog == clk40_tog_d); // even states S0, S2, S4
+	// Falcon_MiSTer: the bus unit runs on the processor's clock enable as if the
+	// clock itself were gated: it takes the rising edges of clk_40 with ce_in and
+	// the falling edge after each of them.  (Upstream runs the pin state machine
+	// on every edge, so a stretched processor clock did not stretch a bus cycle.)
+	logic ce_f;
+	initial ce_f = 1'b1;
+	always @(posedge clk_40) ce_f <= ce_in || reset;
+
+	wire ph_negedge40 = (clk40_tog != clk40_tog_d) && ce_f;             // odd states S1, S3, S5
+	wire ph_posedge40 = (clk40_tog == clk40_tog_d) && (ce_in || reset); // even states S0, S2, S4
+	wire ce           = 1'b1;   // both phases are already qualified
+	wire ph_run       = ph_negedge40 || ph_posedge40;   // the cache RAMs keep their output while the clock is held
 
 	// -----------------------------------------------------------------------
 	// Cache Enable Signals
@@ -434,7 +444,7 @@ module mc68030_cache_biu
 		if (ic_ram_we) begin
 			ic_ram[ic_ram_waddr] <= ic_ram_wdata;
 		end
-		ic_ram_q <= ic_ram[ic_ram_raddr];
+		if (ph_run) ic_ram_q <= ic_ram[ic_ram_raddr];
 	end
 
 	// -----------------------------------------------------------------------
@@ -533,22 +543,22 @@ module mc68030_cache_biu
 
 			always @(posedge clk_80) begin
 				if (dc_ram_we[3]) dc_ram_b3[dc_ram_waddr] <= dc_ram_wdata[31:24];
-				dc_ram_q[31:24] <= dc_ram_b3[dc_ram_raddr];
+				if (ph_run) dc_ram_q[31:24] <= dc_ram_b3[dc_ram_raddr];
 			end
 
 			always @(posedge clk_80) begin
 				if (dc_ram_we[2]) dc_ram_b2[dc_ram_waddr] <= dc_ram_wdata[23:16];
-				dc_ram_q[23:16] <= dc_ram_b2[dc_ram_raddr];
+				if (ph_run) dc_ram_q[23:16] <= dc_ram_b2[dc_ram_raddr];
 			end
 
 			always @(posedge clk_80) begin
 				if (dc_ram_we[1]) dc_ram_b1[dc_ram_waddr] <= dc_ram_wdata[15:8];
-				dc_ram_q[15:8] <= dc_ram_b1[dc_ram_raddr];
+				if (ph_run) dc_ram_q[15:8] <= dc_ram_b1[dc_ram_raddr];
 			end
 
 			always @(posedge clk_80) begin
 				if (dc_ram_we[0]) dc_ram_b0[dc_ram_waddr] <= dc_ram_wdata[7:0];
-				dc_ram_q[7:0] <= dc_ram_b0[dc_ram_raddr];
+				if (ph_run) dc_ram_q[7:0] <= dc_ram_b0[dc_ram_raddr];
 			end
 		end else begin : gen_no_dcache
 			assign dc_ram_q        = 32'd0;

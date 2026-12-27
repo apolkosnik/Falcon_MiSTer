@@ -25,7 +25,11 @@ module  pll_0002(
 		.output_clock_frequency0("32.000000 MHz"),
 		.phase_shift0("0 ps"),
 		.duty_cycle0(50),
+`ifdef FALCON_MC68030
+		.output_clock_frequency1("64.000000 MHz"),   // the MC68030's second clock: twice output 0, in phase
+`else
 		.output_clock_frequency1("50.000000 MHz"),
+`endif
 		.phase_shift1("0 ps"),
 		.duty_cycle1(50),
 		.output_clock_frequency2("0 MHz"),

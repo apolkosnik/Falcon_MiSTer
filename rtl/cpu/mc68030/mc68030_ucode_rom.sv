@@ -440,7 +440,7 @@ module mc68030_ucode_rom
 
 	// Pure reset-free M10K synchronous reads
 	always @(posedge clk) begin
-		dec_q <= dec_rom[dec_idx_comb];
+		if (ce || reset) dec_q <= dec_rom[dec_idx_comb];
 	end
 
 	always @(posedge clk) begin
@@ -630,9 +630,9 @@ module mc68030_ucode_rom
 			dec_latched_q      <= '0;
 			latched_valid_q    <= 1'b0;
 		end else begin
-			dec_ir_q    <= ir_in;
-			dec_valid_q <= ir_valid;
 			if (ce) begin
+				dec_ir_q           <= ir_in;
+				dec_valid_q        <= ir_valid;
 				upc_q              <= upc_next;
 				uret0_q            <= uret0_next;
 				uret1_q            <= uret1_next;

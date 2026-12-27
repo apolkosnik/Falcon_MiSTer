@@ -16,7 +16,8 @@
 //                            data on D31..D16) like the MC68881/882, the
 //                            operand, instruction address and operand
 //                            address CIRs ($10/$18/$1C) as a 32-bit port;
-//                            the bridge may ask for BERR instead (no FPU)
+//                            the bridge may ask for BERR instead (no FPU).
+//                            cp_pins: CpID 1 answers on the pins by itself
 //    other CPU space         bus error (breakpoint, MMU access level)
 //
 //  Decoding follows the Falcon's 24-bit address bus (A31..A24 ignored):
@@ -156,6 +157,7 @@ module falcon_cpubus
 	input             cp_ack,      // one clock, with:
 	input             cp_berr,     //   end the cycle with BERR
 	input      [31:0] cp_rdata,    //   word CIRs on [31:16]
+	input             cp_pins,     // CpID 1 is an FPU on the processor's pins (mc68882_top): it ends its own cycles
 
 	output reg        cycle_done,  // one clock per completed CPU bus cycle
 
@@ -466,6 +468,10 @@ task f_start;                  // plan the cycle seen on the bus (S0 at position
 				fw    <= 5'd0;
 				fst   <= F_RUN;
 			end
+			else if (la[19:16] == 4'h2 && cp_pins && la[15:13] == 3'd1) begin
+				fw  <= 5'd0;           // the FPU's own length, in processor clocks
+				fst <= F_HOLD;
+			end
 			else if (la[19:16] == 4'h2) begin
 				cp_req   <= 1;
 				cp_we    <= !rw;
@@ -593,6 +599,7 @@ always @(posedge clk) begin
 					iack_level <= la[3:1];
 					st         <= S_IACK;
 				end
+				else if (la[19:16] == 4'h2 && cp_pins && la[15:13] == 3'd1) st <= S_HOLD;
 				else if (la[19:16] == 4'h2) begin
 					cp_req   <= 1;
 					cp_we    <= !rw;

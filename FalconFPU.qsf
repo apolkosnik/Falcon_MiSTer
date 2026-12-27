@@ -9,9 +9,8 @@
 # --------------------------------------------------------------------------
 
 
-# FalconFPU.qpf: the Falcon030 with the AP68030 (its bus bridge, Falcon bus
-# timing, the line cache) and the 68882 FPU through the ARM bridge
-# (falcon_fpu_bridge; Main_MiSTer runs the FPU).
+# FalconFPU.qpf: the Falcon030 with the MacIIfx core's MC68030 (the Falcon's
+# bus bridge and bus timing, the line cache) and its MC68882 in the FPGA.
 
 source Falcon_common.tcl
 # the HPS pins (set_hps_location_assignment is a .qsf command: Quartus does
@@ -26,5 +25,6 @@ set_global_assignment -name REMOVE_REDUNDANT_LOGIC_CELLS ON
 set_global_assignment -name ALM_REGISTER_PACKING_EFFORT MEDIUM
 set_global_assignment -name SEED 9
 
-source files_030.qip
+source files_mc68030.qip
+source files_mc68882.qip
 source files.qip

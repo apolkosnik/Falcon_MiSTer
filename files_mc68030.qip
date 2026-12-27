@@ -1,0 +1,20 @@
+# The MC68030 of the MacIIfx core (Falcon.qsf, FalconFPU.qsf, TT030.qsf) in place of the
+# AP68030, with the same bus bridge, Falcon bus timing and line cache.  It runs
+# on clk_sys and on a 64 MHz clock in phase with it (rtl/pll, docs/MC68030.md).
+# Its microcode is rtl/cpu/mc68030/rom, made by tools/ucode/mc68030_uasm.py.
+set_global_assignment -name VERILOG_MACRO "FALCON_MC68030=1"
+set_global_assignment -name SOURCE_FILE rtl/cpu/mc68030/rom/mc68030_decode.memh
+set_global_assignment -name SOURCE_FILE rtl/cpu/mc68030/rom/mc68030_ucode.memh
+set_global_assignment -name SEARCH_PATH rtl/cpu/mc68030
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/cpu/mc68030/mc68030_pkg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/cpu/mc68030/mc68030_ucode_rom.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/cpu/mc68030/mc68030_pipe_au.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/cpu/mc68030/mc68030_regfile.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/cpu/mc68030/mc68030_eu.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/cpu/mc68030/mc68030_pmmu.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/cpu/mc68030/mc68030_cache_biu.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/cpu/mc68030/mc68030_top.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/falcon/falcon_cpubus.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/falcon/falcon_cpuclk.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/falcon/falcon_tstat.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/falcon/falcon_l2.sv

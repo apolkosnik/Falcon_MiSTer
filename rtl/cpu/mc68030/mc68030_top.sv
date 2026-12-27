@@ -63,6 +63,12 @@ module mc68030_top
 	output wire        [31:0] dbg_pc,
 	output wire        [15:0] dbg_sr,
 	output wire               dbg_halted,
+	// Falcon_MiSTer timing hooks (falcon_cpubus's governor), each for one
+	// processor clock: an instruction was dispatched; instruction words
+	// consumed; a word multiply/divide started (1 MUL.W, 2 DIVU.W, 3 DIVS.W)
+	output wire               tm_inst,
+	output wire         [1:0] tm_pop,
+	output wire         [1:0] tm_md,
 	output wire               retire_valid,
 	output wire        [31:0] retire_pc,
 	output wire        [15:0] retire_ir,
@@ -1407,6 +1413,7 @@ module mc68030_top
 	                              (ifetch_la == biu_ifetch_la_q) &&
 	                              (ifetch_fc == biu_ifetch_fc_q);
 
+	wire [1:0] pipe_ext_take;
 	mc68030_pipe_au u_pipe_au (
 		.clk                 (clk_40),
 		.ce                  (ce),
@@ -1451,7 +1458,8 @@ module mc68030_top
 		.pipe_next_pc        (pipe_next_pc),
 		.pipe_stage_c_fault  (pipe_stage_c_fault),
 		.pipe_stage_b_fault  (pipe_stage_b_fault),
-		.pipe_ext_flt_latched(pipe_ext_flt_latched)
+		.pipe_ext_flt_latched(pipe_ext_flt_latched),
+		.pipe_ext_take       (pipe_ext_take)
 	);
 
 	mc68030_regfile u_regfile (
@@ -1607,7 +1615,7 @@ module mc68030_top
 	) u_cache_biu (
 		.clk_80            (clk_80),
 		.clk_40            (clk_40),
-		.ce                (ce),
+		.ce_in             (ce),
 		.reset             (reset),
 		.cacr              (cacr_to_biu),
 		.caar              (caar_q),
@@ -2404,6 +2412,29 @@ module mc68030_top
 	assign dbg_pc       = inst_pc_q;
 	assign dbg_sr       = sr_q;
 	assign dbg_halted   = halted_q;
+
+	logic       tm_inst_q;
+	logic [1:0] tm_pop_q, tm_md_d, tm_md_q;
+	initial begin tm_inst_q = 1'b0; tm_pop_q = 2'd0; tm_md_d = 2'd0; tm_md_q = 2'd0; end
+	always @(posedge clk_40) begin
+		if (reset) begin
+			tm_inst_q <= 1'b0;
+			tm_pop_q  <= 2'd0;
+			tm_md_d   <= 2'd0;
+			tm_md_q   <= 2'd0;
+		end else if (ce) begin
+			tm_inst_q <= bnd_can_dispatch;
+			tm_pop_q  <= pipe_ext_take + {1'b0, bnd_can_dispatch};
+			// the operation starts after its dispatch: its time is the new instruction's
+			tm_md_d   <= !bnd_can_dispatch ? 2'd0 :
+			             (pipe_ir[15:12] == 4'hC && pipe_ir[7:6] == 2'b11) ? 2'd1 :
+			             (pipe_ir[15:12] == 4'h8 && pipe_ir[7:6] == 2'b11) ? {1'b1, pipe_ir[8]} : 2'd0;
+			tm_md_q   <= tm_md_d;
+		end
+	end
+	assign tm_inst = tm_inst_q;
+	assign tm_pop  = tm_pop_q;
+	assign tm_md   = tm_md_q;
 `ifdef VERILATOR
 	assign retire_valid = ce && !reset && bnd_can_dispatch && ret_prev_valid_q;
 	assign retire_pc    = ret_prev_pc_q;

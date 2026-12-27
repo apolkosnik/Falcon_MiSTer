@@ -12,11 +12,11 @@
 #   QUARTUS=$HOME/intelFPGA_lite/17.0/quartus ./scripts/build.sh
 #
 # The project to build is the argument (default Falcon):
-#   ./scripts/build.sh              Falcon.qpf     the AP68030
-#   ./scripts/build.sh FalconFPU    FalconFPU.qpf  the AP68030, the ARM FPU bridge
+#   ./scripts/build.sh              Falcon.qpf     the MacIIfx core's MC68030
+#   ./scripts/build.sh FalconFPU    FalconFPU.qpf  the same with its MC68882
 #   ./scripts/build.sh Falcon040    Falcon040.qpf  the AP68040
 #   ./scripts/build.sh Falcon060    Falcon060.qpf  the AP68060
-#   ./scripts/build.sh TT030        TT030.qpf      the Atari TT030 (AP68030)
+#   ./scripts/build.sh TT030        TT030.qpf      the Atari TT030 (MC68030, MC68882)
 # (FALCON_BRINGUP with CPU040 or CPU060 picks Falcon040 or Falcon060, and
 # FALCON_MACHINE=TT picks TT030, as before the projects were split.)  The result is output_files/<project>.rbf,
 # the log output_files/<project>.build.log.  The projects share db/ and

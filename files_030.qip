@@ -1,4 +1,5 @@
-# The AP68030 (Falcon.qsf, FalconFPU.qsf, TT030.qsf): the core, its bus bridge, Falcon bus timing and
+# The AP68030 (no project uses it now: in place of files_mc68030.qip and
+# files_mc68882.qip it gives the AP68030 with the ARM FPU bridge): the core, its bus bridge, Falcon bus timing and
 # the line cache
 set_global_assignment -name VERILOG_FILE rtl/AP68030/rtl/ap030_top.v
 set_global_assignment -name VERILOG_FILE rtl/AP68030/rtl/ap030_core.v

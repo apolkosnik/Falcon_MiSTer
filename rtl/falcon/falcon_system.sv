@@ -12,6 +12,11 @@
 // (falcon_cpubus060), turbo only; no coprocessor interface, so no FPU bridge.
 // The ap040 variant (FALCON_CPU040, with FALCON_CPU060 also defined: the same
 // clocks, Fast RAM and snooping): the AP68040 on falcon_cpubus040.
+`ifdef FALCON_MC68882          // the 68882 in the FPGA: no ARM bridge
+`ifndef FALCON_NO_FPU
+`define FALCON_NO_FPU
+`endif
+`endif
 `ifdef FALCON_CPU060
 `ifndef FALCON_NO_FPU
 `define FALCON_NO_FPU
@@ -24,7 +29,8 @@ module falcon_system #(
 )
 (
 	input             clk,
-	input             clk_cpu,      // ap060: the processor's clock (50 MHz, asynchronous to clk)
+	input             clk_cpu,      // ap060: the processor's clock (50 MHz, asynchronous to clk);
+	                                // FALCON_MC68030: twice clk, in phase with it (64 MHz)
 	input             reset,        // machine reset
 	input             cold_reset,   // power on / cold reset / TOS load
 	input             por,          // power on only (memory arbiter)
@@ -176,6 +182,7 @@ wire [31:0] cpu_tm_scan, cpu_fetch_stop;
 wire        cpu_tm_flush, cpu_fetch_stop_v, cpu_scan_v;
 wire [31:0] cpu_scan_to;
 `ifndef FALCON_CPU060
+`ifndef FALCON_MC68030
 // Hatari's prefetch pipeline (stops before unconditional branches)
 falcon_pipescan pipescan
 (
@@ -183,6 +190,7 @@ falcon_pipescan pipescan
 	.flush(cpu_tm_flush), .stop_v(cpu_fetch_stop_v), .stop_at(cpu_fetch_stop),
 	.scan_v(cpu_scan_v), .scan_to(cpu_scan_to)
 );
+`endif
 wire  [4:0] cpu_tpos;
 wire  [3:0] cpu_credit;
 wire [15:0] cpu_debt;
@@ -195,14 +203,59 @@ falcon_cpuclk cpuclk
 	.debt(cpu_debt), .debt_peak(), .forgiven(), .held(), .idled()
 );
 
+// the 68882 of the MacIIfx core on the processor's pins: CpID 1 in CPU space
+wire cpu_pin_dsack0_n, cpu_pin_dsack1_n;
+wire [31:0] cpu_pin_di;
+`ifdef FALCON_MC68882
+wire        fpu_sel = ~cpu_as_n & cpu_bus_oe & (cpu_fc == 3'd7) & (cpu_a[19:16] == 4'h2) & (cpu_a[15:13] == 3'd1);
+wire        fpu_dsack0_n, fpu_dsack1_n;
+wire [31:0] fpu_rdata;
+mc68882_top fpu68882
+(
+	.clk_80(clk_cpu), .clk_40(clk), .reset(dev_reset),
+	.fpu_cs(fpu_sel), .cpu_as_n(cpu_as_n), .cpu_ds_n(cpu_ds_n), .cpu_rw(cpu_rw), .cpu_siz(cpu_siz),
+	.cpu_addr(cpu_a[4:0]), .cpu_wdata(cpu_do),
+	.fpu_rdata(fpu_rdata), .fpu_dsack0_n(fpu_dsack0_n), .fpu_dsack1_n(fpu_dsack1_n)
+);
+assign cpu_pin_di       = fpu_sel ? fpu_rdata : cpu_di;
+assign cpu_pin_dsack0_n = fpu_sel ? fpu_dsack0_n : dsack0_n;
+assign cpu_pin_dsack1_n = fpu_sel ? fpu_dsack1_n : dsack1_n;
+`else
+assign cpu_pin_di = cpu_di, cpu_pin_dsack0_n = dsack0_n, cpu_pin_dsack1_n = dsack1_n;
+`endif
+
+`ifdef FALCON_MC68030
+// The MC68030 of the MacIIfx core (rtl/cpu/mc68030) in place of the AP68030:
+// the same pins, clocked by clk and by clk_cpu at twice clk's rate, in phase
+// (64 MHz).  cpu_ce stretches both.  It has its own prefetch, not Hatari's:
+// no falcon_pipescan; the governor's hooks are there (docs/MC68030.md).
+mc68030_top cpu
+(
+	.clk_80(clk_cpu), .clk_40(clk), .ce(cpu_ce),
+	.a(cpu_a), .fc(cpu_fc), .siz(cpu_siz), .rw(cpu_rw), .rmc_n(cpu_rmc_n),
+	.as_n(cpu_as_n), .ds_n(cpu_ds_n), .dben_n(cpu_dben_n), .ecs_n(cpu_ecs_n), .ocs_n(cpu_ocs_n),
+	.ciout_n(cpu_ciout_n), .cbreq_n(cpu_cbreq_n), .bus_oe(cpu_bus_oe),
+	.d_o(cpu_do), .d_oe(cpu_d_oe), .d_i(cpu_pin_di),
+	.dsack0_n(cpu_pin_dsack0_n), .dsack1_n(cpu_pin_dsack1_n), .sterm_n(1'b1), .berr_n(berr_n), .halt_n(1'b1),
+	.avec_n(avec_n), .ciin_n(ciin_n), .cback_n(1'b1),
+	.br_n(cpu_br_n), .bg_n(cpu_bg_n), .bgack_n(cpu_bgack_n),
+	.ipl_n(ipl_n), .ipend_n(cpu_ipend_n),
+	.reset_n_i(~(reset | sv_busy)), .reset_n_oe(cpu_reset_oe),
+	.cdis_n(1'b1), .mmudis_n(1'b1), .refill_n(cpu_refill_n), .status_n(cpu_status_n),
+	.snoop_we(snoop_we), .snoop_addr({3'd0, snoop_addr}),
+	.dbg_pc(dbg_pc), .dbg_sr(), .dbg_halted(cpu_halted),
+	.tm_inst(cpu_inst), .tm_pop(cpu_tm_pop), .tm_md(cpu_tm_md),
+	.retire_valid(), .retire_pc(), .retire_ir(), .retire_sr(), .retire_regs()
+);
+`else
 ap030_top #(.USE_CE(1)) cpu
 (
 	.clk(clk), .ce(cpu_ce),
 	.a(cpu_a), .fc(cpu_fc), .siz(cpu_siz), .rw(cpu_rw), .rmc_n(cpu_rmc_n),
 	.as_n(cpu_as_n), .ds_n(cpu_ds_n), .dben_n(cpu_dben_n), .ecs_n(cpu_ecs_n), .ocs_n(cpu_ocs_n),
 	.ciout_n(cpu_ciout_n), .cbreq_n(cpu_cbreq_n), .bus_oe(cpu_bus_oe),
-	.d_o(cpu_do), .d_oe(cpu_d_oe), .d_i(cpu_di),
-	.dsack0_n(dsack0_n), .dsack1_n(dsack1_n), .sterm_n(1'b1), .berr_n(berr_n), .halt_n(1'b1),
+	.d_o(cpu_do), .d_oe(cpu_d_oe), .d_i(cpu_pin_di),
+	.dsack0_n(cpu_pin_dsack0_n), .dsack1_n(cpu_pin_dsack1_n), .sterm_n(1'b1), .berr_n(berr_n), .halt_n(1'b1),
 	.avec_n(avec_n), .ciin_n(ciin_n), .cback_n(1'b1),
 	.br_n(cpu_br_n), .bg_n(cpu_bg_n), .bgack_n(cpu_bgack_n),
 	.ipl_n(ipl_n), .ipend_n(cpu_ipend_n),
@@ -216,6 +269,7 @@ ap030_top #(.USE_CE(1)) cpu
 	.snoop_we(snoop_we), .snoop_addr({3'd0, snoop_addr}), .nmi_vec_nocache(1'b0),
 	.fetch_lazy(cpu_fmode)   // Falcon mode: Hatari's instruction prefetch
 );
+`endif
 
 `else
 // turbo only: the processor runs on every clock, no Falcon timing
@@ -370,6 +424,11 @@ falcon_cpubus cpubus
 	.iack_spur(iack_spur), .iack_vector(iack_vector),
 	.cp_req(cp_req), .cp_we(cp_we), .cp_id(cp_id), .cp_off(cp_off), .cp_siz(cp_siz),
 	.cp_wdata(cp_wdata), .cp_ack(cp_ack), .cp_berr(cp_berr), .cp_rdata(cp_rdata),
+`ifdef FALCON_MC68882
+	.cp_pins(1'b1),
+`else
+	.cp_pins(1'b0),
+`endif
 	.cycle_done(cpu_cycle_done),
 	.fmode_in(!cpu_turbo && !tt_mode), .fmode(cpu_fmode), .cpu_ce(cpu_ce), .tpos(cpu_tpos),
 	.inst(cpu_inst & cpu_ce), .hold(cpu_hold), .credit(cpu_credit), .wbuf_busy(cpu_wbuf_busy),
@@ -632,7 +691,12 @@ falcon_mbox_test #(.CLK_HZ(CLK_HZ)) mbox_test
 // no FPU: every coprocessor cycle ends in BERR (F-line), as before the bridge
 reg cp_ack_r;
 always @(posedge clk) cp_ack_r <= cp_req;
-assign cp_ack = cp_ack_r, cp_berr = 1'b1, cp_rdata = 32'hFFFF_FFFF, fpu_present = 1'b0;
+assign cp_ack = cp_ack_r, cp_berr = 1'b1, cp_rdata = 32'hFFFF_FFFF;
+`ifdef FALCON_MC68882
+assign fpu_present = 1'b1;     // the FPU is on the processor's pins; other CpIDs: BERR
+`else
+assign fpu_present = 1'b0;
+`endif
 `ifndef FALCON_MBOX_TEST
 assign p3_req = 1'b0, p3_we = 1'b0, p3_addr = 23'd0, p3_be = 2'b00, p3_wdata = 16'd0;
 `endif

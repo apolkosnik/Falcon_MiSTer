@@ -52,7 +52,9 @@
 #include "Vtb_top__Dpi.h"
 #include "verilated.h"
 #include "svdpi.h"
+#ifndef TB_NO_ENGINE
 #include "fpu_request.h"
+#endif
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -136,6 +138,10 @@ static void net_serve(void)
 
 // the HPS FPU service (tools/falcon_fpu/falcon_fpu.c) on the DDR3 model
 static uint16_t fpu_seen;
+#ifdef TB_NO_ENGINE              // built without Hatari's 68882 engine: no --fpu
+static void fpe_reset(void) {}
+static void fpu_serve(void) {}
+#else
 static void fpu_serve(void)
 {
     const uint32_t MB = 0xE90000;
@@ -154,6 +160,7 @@ static void fpu_serve(void)
     guest_wr16(MB + 0x202, flags);
     guest_wr16(MB + 0x200, fpu_status(seq, flags, fpsr));      // STATUS last
 }
+#endif
 
 int main(int argc, char **argv) {
     Verilated::commandArgs(argc, argv);
@@ -225,7 +232,9 @@ int main(int argc, char **argv) {
         else if (a == "--key") { double t; unsigned c; sscanf(next().c_str(), "%lf:%x", &t, &c); events.push_back({t, 0, (int)c, 0, 0}); }
         else if (a == "--mouse") { double t; int dx, dy, b; sscanf(next().c_str(), "%lf:%d:%d:%d", &t, &dx, &dy, &b); events.push_back({t, 1, dx, dy, b}); }
         else if (a == "--mousestream") sscanf(next().c_str(), "%lf:%lf:%d:%d", &ms_t, &ms_p, &ms_dx, &ms_dy);
+#ifndef TB_NO_ENGINE
         else if (a == "--fpu") fpu_service = true;
+#endif
         else if (a == "--turbo") turbo = true;
         else if (a == "--fastram") fastram = atoi(next().c_str()) & 3;
         else if (a == "--tstat") tstat = true;
@@ -304,6 +313,15 @@ int main(int argc, char **argv) {
             }
             top->eval();
         }
+        cyc++;
+    };
+#elif defined(FALCON_MC68030)
+    // the MC68030's second clock: 64 MHz, in phase with the system clock
+    auto tick = [&]() {
+        top->clk = 0; top->clk_cpu = 1; top->eval();
+        top->clk_cpu = 0; top->eval();
+        top->clk = 1; top->clk_cpu = 1; top->eval();
+        top->clk_cpu = 0; top->eval();
         cyc++;
     };
 #else

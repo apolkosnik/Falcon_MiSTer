@@ -6,8 +6,14 @@ derive_clock_uncertainty
 # processor runs on clk_cpu (50 MHz, PLL output 1): falcon_cpubus060 crosses
 # between the two with toggles and synchronisers and holds the crossing
 # fields steady (ap030_async_fifo for the snoops), so the clocks are
-# asynchronous.  (The 030 build leaves output 1 unused.)
-set_clock_groups -asynchronous -group [get_clocks {emu|pll|pll_inst|altera_pll_i|general[1].gpll~PLL_OUTPUT_COUNTER|divclk}]
+# asynchronous.  In the MC68030 builds
+# (Falcon, FalconFPU, TT030) output 1 is 64 MHz, twice clk_sys and in phase
+# with it, and the processor passes data between the two on every edge: they
+# are related clocks and are timed as such.
+set cpu_clk [get_clocks {emu|pll|pll_inst|altera_pll_i|general[1].gpll~PLL_OUTPUT_COUNTER|divclk}]
+if {[get_collection_size $cpu_clk] > 0 && [get_clock_info -period $cpu_clk] > 18.0} {
+	set_clock_groups -asynchronous -group $cpu_clk
+}
 
 # LTC2308: gated 8 MHz SCK from clk_sys, with 2 us CONVST and two
 # clk_sys cycles (62.5 ns) before the first SDO capture / between SCK edges.
