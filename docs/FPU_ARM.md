@@ -1,5 +1,28 @@
 # MC68882 FPU served by the ARM - design
 
+This is the FPU of the cores built with the AP68030, as those in `releases/`.
+The FalconFPU and TT030 projects now have the MC68882 in the FPGA instead and
+need none of this (`docs/MC68030.md`).
+
+## Installing it
+
+Main starts `falcon_fpu` with the core and stops it before another core is
+loaded:
+
+1. Use a core with the bridge, as `releases/Falcon-fpu_20261008.rbf` (it also
+   has the NVRAM store).
+2. Copy `releases/falcon_fpu` to `/media/fat/` and make it executable.
+3. Use `releases/MiSTer_falcon_fpu.bin` as Main: the configuration-menu Main
+   (README) plus the FPU service (`extra/falcon_fpu_main.patch`, on top of
+   `extra/falcon_config_main.patch`).  Copy it as `/media/fat/MiSTer`, or as
+   `/media/fat/MiSTer_falcon` with `main=MiSTer_falcon` in the `[Falcon]`
+   section of `MiSTer.ini`; `falcon_fpu` must sit in the same directory.
+
+TOS then reports a 68881/68882.  Without `falcon_fpu` (or with another Main)
+the core has no FPU, as before.  `/tmp/falcon_fpu.log` holds its messages.
+
+## Design
+
 Status (branch `feature/fpu-arm`): milestones 1-5 done; on the DE10-Nano
 (2026-10-08) FPUTEST.TOS passes and FPUBENCH.TOS runs with the service started
 by Main.  Presence, frames and detection; full instruction dialogs in

@@ -31,15 +31,14 @@ built with Quartus or run on a MiSTer (`docs/MC68030.md`).
 |------|--------|-------|
 | 68030 | `rtl/cpu/mc68030` | 32 MHz core clock (twice a stock Falcon) |
 | 68882 FPU | `rtl/fpu/mc68882` | FalconFPU and TT030: in the FPGA, on the 68030's coprocessor interface |
-| 68882 FPU on the ARM (AP68030 builds) | `falcon_fpu_bridge`, `tools/falcon_fpu` | the coprocessor interface in the FPGA, the arithmetic on the ARM (Hatari's 68882 emulation): `docs/FPU_ARM.md` |
 | Bus, decode, interrupts | `falcon_system`, `falcon_cpubus` | Falcon 24-bit map, Hatari's bus-error rules incl. STE-compatible bus mode |
 | ST-RAM, ROM | `falcon_memarb` | 4 or 14 MB in the HPS DDR3 (no SDRAM board needed) |
 | COMBEL | `falcon_combel` | $FF8001/6/7, DIP switches, Jaguar pads |
 | Videl | `falcon_videl` | all ST/Falcon modes, VGA and RGB/TV timing from the registers, both palettes |
 | DSP56001 | `rtl/falcon/dsp` | 16 MIPS, 32K words, host port, SSI; matches Hatari instruction by instruction and cycle by cycle |
 | DMA sound, crossbar, codec | `falcon_crossbar` | play/record, multi-track, DSP links incl. handshake mode |
-| Printer port | `falcon_lpt`, `tools/falcon_lpt` | output side: each strobed byte to a program on the ARM, which prints it (USB, network) or files it |
-| ACSI laser printer (TT030) | `falcon_slm`, `tools/falcon_slm` | an Atari SLM804 at ACSI ID 7 behind the ST DMA chip: each page to a program on the ARM, which prints it (CUPS, PCL) or files it |
+| Printer port | `falcon_lpt`, `tools/falcon_lpt` | output side: each strobed byte to a program on the MiSTer's Linux side, which prints it (USB, network) or files it |
+| ACSI laser printer (TT030) | `falcon_slm`, `tools/falcon_slm` | an Atari SLM804 at ACSI ID 7 behind the ST DMA chip: each page to a program on the MiSTer's Linux side, which prints it (CUPS, PCL) or files it |
 | YM2149 | `falcon_psg` | Hatari's volume table |
 | Audio input | `falcon_audio_adc` | MiSTer ADC channels 0/1 to the Falcon microphone inputs |
 | MFP 68901 | `falcon_mfp*` | timers, interrupts, USART (MiSTer UART) |
@@ -66,7 +65,7 @@ built with Quartus or run on a MiSTer (`docs/MC68030.md`).
 ### Main_MiSTer
 
 SCSI target responses (INQUIRY, READ CAPACITY, MODE SENSE, CD-ROM TOC) are
-built on the ARM by a Falcon module in Main_MiSTer (`support/falcon`, branch
+built by a Falcon module in Main_MiSTer (`support/falcon`, branch
 `falcon`), using the block "window" protocol of the NeXT-Color core.  With a
 stock Main, SCSI hard disks still work from built-in default responses; the
 CD-ROM needs the Falcon Main (`releases/MiSTer_falcon`).  Floppy and IDE work
@@ -75,25 +74,11 @@ with any Main.
 ### 68882 FPU
 
 `FalconFPU.qpf` and `TT030.qpf` have the 68882 in the FPGA: nothing to install.
-The rest of this section is for cores built with the AP68030, as those in
-`releases/`, where the ARM is the FPU: the core answers the 68030's coprocessor
-interface and the program `falcon_fpu` executes the instructions on the ARM
-(Hatari's 68882 emulation; design and measurements in `docs/FPU_ARM.md`).
-Main starts it with the core and stops it before another core is loaded:
+`Falcon.qpf` has no FPU.  Test programs for the machine: `tools/fputest`
+(FPUTEST.TOS checks results, FPUBENCH.TOS measures speed).
 
-1. Use a core with the bridge, as `releases/Falcon-fpu_20261008.rbf` (it also
-   has the NVRAM store below).
-2. Copy `releases/falcon_fpu` to `/media/fat/` and make it executable.
-3. Use `releases/MiSTer_falcon_fpu.bin` as Main: the configuration-menu Main
-   below plus the FPU service (`extra/falcon_fpu_main.patch`, on top of
-   `extra/falcon_config_main.patch`).  Copy it as `/media/fat/MiSTer`, or as
-   `/media/fat/MiSTer_falcon` with `main=MiSTer_falcon` in the `[Falcon]`
-   section of `MiSTer.ini`; `falcon_fpu` must sit in the same directory.
-
-TOS then reports a 68881/68882.  Without `falcon_fpu` (or with another Main)
-the core has no FPU, as before.  `/tmp/falcon_fpu.log` holds its messages.
-Test programs for the machine: `tools/fputest` (FPUTEST.TOS checks results,
-FPUBENCH.TOS measures speed).
+The FPU cores in `releases/` were built with the AP68030 and need a separate
+program for the FPU: see "Installing it" in `docs/FPU_ARM.md`.
 
 ### Printer port
 
@@ -297,7 +282,7 @@ FALCON_BRINGUP=NO_DSP ./scripts/build.sh Falcon040   # without the DSP
 ## Not yet done
 
 - The MC68030 and MC68882: no Quartus build and no run on a MiSTer yet.  They
-  are larger than the AP68030 and the ARM bridge, so `FalconFPU.qpf` may not fit
+  are larger than the AP68030 they replaced, so `FalconFPU.qpf` may not fit
   with the DSP (`FALCON_BRINGUP=NO_DSP` leaves it out).  At 16 MHz their
   instruction prefetch is not Hatari's, so the clock counts of
   `docs/CPU_TIMING.md` are the AP68030's (`docs/MC68030.md`).
