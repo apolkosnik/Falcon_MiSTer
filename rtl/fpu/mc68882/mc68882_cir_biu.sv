@@ -238,6 +238,7 @@ module mc68882_cir_biu
 
 	// Pending / immediate / post exception tracking
 	logic        pend_exc_valid_q;
+	logic        pend_mid_q;             // taken as a mid-instruction exception, not yet saved by FSAVE
 	logic  [7:0] pend_exc_vec_q;
 	logic        exc_hold_is_post_q;
 	logic        exc_hold_is_mid_q;
@@ -443,7 +444,7 @@ module mc68882_cir_biu
 		// MC68881UM/AD Table 7-5 ValidEA encodings & MC68882 CA=0 on <ea>->FPn
 		xfer_in_ca_w  = (!FPU_MODEL) || (cur_cmd_q[15:13] != 3'b010);
 		// MC68881UM/AD Table 7-5 / §7.5.1.3: CA=0 on FMOVEM.L CR-><ea> and non-excepting FPn-><ea>;
-		// CA=1 when FPn-><ea> has a pending post-instruction exception ($1Exx after operand transfer)
+		// CA=1 when FPn-><ea> has a pending exception (mid-instruction, $1Dxx after operand transfer)
 		xfer_out_ca_w = (cur_cmd_q[15:13] == 3'b011) && post_exc_pend_q;
 		if (cur_cmd_q[15:14] == 2'b10) begin
 			// FMOVEM.L FPCR/FPSR/FPIAR: .B=FPIAR only (All/An=2'b11), single CR=Data (2'b01), multi=Mem (2'b10)
@@ -470,7 +471,7 @@ module mc68882_cir_biu
 				BIU_IDLE: begin
 					if (ca0_null_pend_q && need_fpiar_q) resp_q = 16'hC900;
 					else if (idle_busy_w)                resp_q = 16'h0800;
-					else if (pend_exc_valid_q)           resp_q = {8'h1C, exc_or_vec_w};
+					else if (pend_exc_valid_q && pend_mid_q) resp_q = {8'h1D, exc_or_vec_w};
 				end
 				BIU_CMD_PEND, BIU_COND_PEND, BIU_WAIT_APU:
 					resp_q = {1'b1, need_fpiar_q, 14'h0900};
@@ -872,6 +873,14 @@ module mc68882_cir_biu
 	assign fpu_dsack0_n = !(bus_ack_q && bus_req_w && cir_is_32b_w);
 	assign fpu_dsack1_n = !(bus_ack_q && bus_req_w);
 
+	// MC68881UM/AD §6.4.2.2: FMOVEM and FMOVE to/from the control registers do not report a pending
+	// exception; opclasses 000/010/011 and the conditionals do.
+	wire        pend_report_w        = pend_exc_valid_q && !cur_cmd_q[15] && (cur_cmd_q[14:13] != 2'b01);
+	// §7.5.4: the acknowledge does not clear a pending arithmetic exception (vectors 49..54) on the
+	// MC68882, only FSAVE (or a null FRESTORE) does; the MC68881 clears it.
+	wire        pend_exc_keep_w      = FPU_MODEL && pend_exc_valid_q && (pend_exc_vec_q[7:3] == 5'b00110) &&
+	                                   bus_wdata16_w[1] && !bus_wdata16_w[0];
+
 	// Flat pre-decoded launch & sequential updates for command/active metadata registers
 	wire        dynk_wr_w            = wr_op_w && (frest_mode_q != FREST_IDLE_DATA) && (frest_mode_q != FREST_BUSY_DATA) && (biu_state_q == BIU_GET_DYN_K);
 	wire        launch_is_reg_w      = (biu_cmd_pend_go_w && !pend_exc_valid_q && (cur_cmd_q[15:13] == 3'b000) && cur_op_valid_q) ||
@@ -932,7 +941,7 @@ module mc68882_cir_biu
 
 		if (reset) regselect_hi_q <= 8'd0;
 		else if (frest_wr_1_w) regselect_hi_q <= cpu_wdata[19:12];
-		else if (biu_cmd_pend_go_w && !pend_exc_valid_q && (cur_cmd_q[15:13] >= 3'b110) && !cur_cmd_q[11]) regselect_hi_q <= cur_cmd_q[7:0];
+		else if (biu_cmd_pend_go_w && (cur_cmd_q[15:13] >= 3'b110) && !cur_cmd_q[11]) regselect_hi_q <= cur_cmd_q[7:0];
 		else if (movem_get_mask_wr_w) regselect_hi_q <= cpu_wdata[7:0];
 
 		if (reset) cur_op_valid_q <= 1'b0;
@@ -980,7 +989,7 @@ module mc68882_cir_biu
 			end else if (biu_wait_apu_done_w && (active_kind_q == FPU_CMD_REG_TO_MEM)) begin
 				xfer_total_q <= fmt_bytes_shared_w;
 				xfer_cnt_q   <= 4'd0;
-			end else if (biu_cmd_pend_go_w && !pend_exc_valid_q) begin
+			end else if (biu_cmd_pend_go_w && !pend_report_w) begin
 				if ((cur_cmd_q[15:13] == 3'b010) && (cur_cmd_q[12:10] != 3'b111) && cur_op_valid_q) begin
 					xfer_total_q <= fmt_bytes_shared_w;
 					xfer_cnt_q   <= 4'd0;
@@ -997,7 +1006,7 @@ module mc68882_cir_biu
 		end
 
 		if (frest_wr_3_w)                                                                                   movem_mask_q <= cpu_wdata[31:24];
-		else if (biu_cmd_pend_go_w && !pend_exc_valid_q && (cur_cmd_q[15:13] >= 3'b110) && !cur_cmd_q[11]) movem_mask_q <= cur_cmd_q[7:0];
+		else if (biu_cmd_pend_go_w && (cur_cmd_q[15:13] >= 3'b110) && !cur_cmd_q[11]) movem_mask_q <= cur_cmd_q[7:0];
 		else if (movem_get_mask_wr_w)                                                                       movem_mask_q <= cpu_wdata[7:0];
 		else if (movem_out_last_rd_w || (movem_in_step_wr_w && (movem_word_idx_q == 2'd2)))               movem_mask_q <= movem_next_mask_w;
 
@@ -1018,10 +1027,10 @@ module mc68882_cir_biu
 		if (frest_wr_7_w) begin
 			exc_vec_q <= cpu_wdata[22:15];
 		end else if (apu_done) begin
-			if ((active_kind_q == FPU_CMD_REG_TO_MEM) || ((en_exc_w != 8'h00) && !active_released_ca0_q))
+			if (active_kind_q == FPU_CMD_REG_TO_MEM)
 				exc_vec_q <= en_exc_vec_w;
 		end else if (biu_cmd_pend_go_w) begin
-			if (pend_exc_valid_q)
+			if (pend_report_w)
 				exc_vec_q <= pend_exc_vec_q;
 			else if ((cur_cmd_q[15:13] == 3'b001) ||
 			         (((cur_cmd_q[15:13] == 3'b000) || ((cur_cmd_q[15:13] == 3'b010) && (cur_cmd_q[12:10] != 3'b111))) && !cur_op_valid_q))
@@ -1234,6 +1243,7 @@ module mc68882_cir_biu
 			ca0_null_pend_q       <= 1'b0;
 			xfer_to_buf_q         <= 1'b0;
 			pend_exc_valid_q      <= 1'b0;
+			pend_mid_q            <= 1'b0;
 			exc_hold_is_post_q    <= 1'b0;
 			exc_hold_is_mid_q     <= 1'b0;
 			cond_bsun_trap_q      <= 1'b0;
@@ -1251,24 +1261,15 @@ module mc68882_cir_biu
 				if (!fpcr_exc_en_zero_w && !suppress_wr && op_writes_fpn(active_kind_q, active_opmode_q))
 					commit_state_q <= active_is_fsincos_q ? COMMIT_RD_T1 : COMMIT_RD_T0;
 
+				// §6.1: FMOVE FPn,<ea> stores its operand as with the trap disabled, then takes a
+				// mid-instruction exception (below, once the operand is transferred).  An exception of any
+				// other instruction is pending for the next one, also when this one still holds the MPU.
 				if (active_kind_q == FPU_CMD_REG_TO_MEM) begin
-					if (suppress_wr) begin
-						exc_hold_is_post_q <= 1'b0;
-						exc_hold_is_mid_q  <= 1'b1;
-						biu_state_q        <= BIU_EXC_HOLD;
-					end else begin
-						post_exc_pend_q <= (en_exc_w != 8'h00);
-					end
+					post_exc_pend_q <= (en_exc_w != 8'h00);
 				end else if (en_exc_w != 8'h00) begin
-					if (active_released_ca0_q) begin
-						pend_exc_valid_q <= 1'b1;
-						pend_exc_vec_q   <= en_exc_vec_w;
-						cu_buf_valid_q   <= 1'b0;
-					end else begin
-						exc_hold_is_post_q <= 1'b0;
-						exc_hold_is_mid_q  <= 1'b1;
-						biu_state_q        <= BIU_EXC_HOLD;
-					end
+					pend_exc_valid_q <= 1'b1;
+					pend_exc_vec_q   <= en_exc_vec_w;
+					if (active_released_ca0_q) cu_buf_valid_q <= 1'b0;
 				end
 			end
 
@@ -1296,7 +1297,7 @@ module mc68882_cir_biu
 			if (biu_cmd_pend_go_w || biu_cond_pend_go_w) begin
 				logic cmd_hold_exc_w;
 				cmd_hold_exc_w = biu_cmd_pend_go_w
-					? (pend_exc_valid_q ||
+					? (pend_report_w ||
 					   ((cur_cmd_q[15:13] == 3'b000) && !cur_op_valid_q) ||
 					   ((cur_cmd_q[15:13] == 3'b010) && (cur_cmd_q[12:10] != 3'b111) && !cur_op_valid_q) ||
 					   (cur_cmd_q[15:13] == 3'b001))
@@ -1390,7 +1391,10 @@ module mc68882_cir_biu
 			if (cir_save_null_go_w || cir_save_idle_go_w) begin
 				ca0_null_pend_q <= 1'b0;
 				need_fpiar_q    <= 1'b0;
-				if (cir_save_idle_go_w) pend_exc_valid_q <= 1'b0;
+				if (cir_save_idle_go_w) begin
+					pend_exc_valid_q <= 1'b0;
+					pend_mid_q       <= 1'b0;
+				end
 			end
 
 			if (fsave_busy_end_rd_w || cir_rest_valid_hdr_w || (cir_ctrl_xab_w && (!bus_wdata16_w[1] || (biu_state_q == BIU_EXC_HOLD)))) begin
@@ -1402,14 +1406,15 @@ module mc68882_cir_biu
 				xfer_to_buf_q      <= 1'b0;
 				post_exc_pend_q    <= 1'b0;
 				cond_bsun_trap_q   <= 1'b0;
-				pend_exc_valid_q   <= 1'b0;
+				pend_exc_valid_q   <= cir_ctrl_xab_w && pend_exc_keep_w;
+				pend_mid_q         <= cir_ctrl_xab_w && pend_exc_keep_w && exc_hold_is_mid_q;
 				if (fsave_busy_end_rd_w || cir_rest_valid_hdr_w) begin
 					cu_buf_valid_q   <= 1'b0;
 					commit_state_q   <= COMMIT_IDLE;
 					in_null_q        <= cir_rest_valid_hdr_w ? frest_null_w : 1'b0;
 				end
 			end else if (cir_ctrl_xab_w) begin
-				pend_exc_valid_q <= 1'b0;
+				pend_exc_valid_q <= pend_exc_keep_w;
 			end else if (cir_rest_wr_w) begin
 				ca0_null_pend_q <= 1'b0;
 				xfer_to_buf_q   <= 1'b0;
@@ -1430,8 +1435,10 @@ module mc68882_cir_biu
 				end else if (xfer_out_step_rd_w && xfer_next_done_w) begin
 					if (post_exc_pend_q) begin
 						post_exc_pend_q    <= 1'b0;
-						exc_hold_is_post_q <= 1'b1;
-						exc_hold_is_mid_q  <= 1'b0;
+						pend_exc_valid_q   <= 1'b1;
+						pend_exc_vec_q     <= exc_vec_q;
+						exc_hold_is_post_q <= 1'b0;
+						exc_hold_is_mid_q  <= 1'b1;
 						biu_state_q        <= BIU_EXC_HOLD;
 					end else begin
 						biu_state_q <= BIU_IDLE;
@@ -1446,6 +1453,7 @@ module mc68882_cir_biu
 				biu_state_q     <= pend_promote_imm_w ? BIU_IDLE : BIU_XFER_IN;
 			end
 			if (cir_cmd_wr_w) begin
+				pend_mid_q      <= 1'b0;
 				in_null_q       <= 1'b0;
 				ca0_null_pend_q <= cu_can_buf_imm_w;
 				if (cu_can_buf_imm_w) cu_buf_valid_q <= 1'b1;
@@ -1454,6 +1462,7 @@ module mc68882_cir_biu
 				biu_state_q     <= cu_can_buf_imm_w ? BIU_IDLE : (cu_can_buf_mem_w ? BIU_XFER_IN : BIU_CMD_PEND);
 			end
 			if (cir_cond_wr_w) begin
+				pend_mid_q      <= 1'b0;
 				in_null_q       <= 1'b0;
 				ca0_null_pend_q <= 1'b0;
 				xfer_to_buf_q   <= 1'b0;
@@ -1514,7 +1523,7 @@ module mc68882_cir_biu
 	always @(posedge clk) begin
 		if (frest_wr_3_w)
 			movem_word_idx_q <= cpu_wdata[23:22];
-		else if (biu_cmd_pend_go_w && !pend_exc_valid_q && (cur_cmd_q[15:13] >= 3'b110))
+		else if (biu_cmd_pend_go_w && (cur_cmd_q[15:13] >= 3'b110))
 			movem_word_idx_q <= 2'd0;
 		else if (cir_op_rd_w && (fsave_mode_q == FSAVE_NONE) && (biu_state_q == BIU_MOVEM_OUT)) begin
 			if ((movem_word_idx_q == 2'd0) && movem_rd_wait_q) movem_word_idx_q <= 2'd1;

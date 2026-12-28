@@ -670,6 +670,9 @@ module mc68882_apu
 	assign step2_rnd_int_q = urom_ctrl.is_rnd_int_s2 && rnd_fmt_int_w;
 	wire rnd_idle_w      = !rnd_fp_active && !rnd_bcd_active && !rnd_do_mem_fp && !rnd_int_active;
 
+	wire transc_ovfl_w   = (cmd_opmode_q == 7'h02) || (cmd_opmode_q == 7'h08) || (cmd_opmode_q == 7'h10) ||
+	                       (cmd_opmode_q == 7'h11) || (cmd_opmode_q == 7'h12) || (cmd_opmode_q == 7'h19);
+
 	logic         [1:0] rnd_eff_prec;
 	logic               rnd_sgl_exp_ext;
 	logic signed [16:0] rnd_min_exp;
@@ -690,7 +693,8 @@ module mc68882_apu
 					default:    rnd_eff_prec = PREC_EXT;
 				endcase
 			end
-			default: rnd_eff_prec = fpcr_rnd_prec_q;
+			// FGETMAN and FREM are exact (their INEX2 is always clear): not rounded to the FPCR's precision
+			default: rnd_eff_prec = ((cmd_opmode_q == 7'h1F) || (cmd_opmode_q == 7'h25)) ? PREC_EXT : fpcr_rnd_prec_q;
 		endcase
 		case (rnd_eff_prec)
 			PREC_SGL: begin
@@ -1223,8 +1227,9 @@ module mc68882_apu
 				rnd_res_exc[rnd_bcd_active ? EXC_INEX1 : EXC_INEX2] = 1'b1;
 
 			if (e_ovfl_w) begin
-				rnd_res_exc[EXC_OVFL]                               = 1'b1;
-				rnd_res_exc[rnd_bcd_active ? EXC_INEX1 : EXC_INEX2] = 1'b1;
+				// §6.1.7: INEX2 is for a mantissa with too many bits only; AEXC(INEX) takes OVFL
+				rnd_res_exc[EXC_OVFL] = 1'b1;
+				if (transc_ovfl_w) rnd_res_exc[EXC_INEX2] = 1'b1;    // an exponential's result is never exact
 				case (fpcr_rnd_mode_q)
 					RND_NEAR: round_to_inf_ovfl = 1'b1;
 					RND_ZERO: round_to_inf_ovfl = 1'b0;
@@ -2261,7 +2266,7 @@ module mc68882_apu
 					end
 				end
 				2'd2: begin quad_we = 1'b1; quad_next_w = sign_a ? exp_alu18_w[1:0] : cw_n_q[1:0]; end
-				2'd3: begin quad_we = 1'b1; quad_next_w = reg_p88_w[10] ? (reg_p88_w[12:11] + 2'd1) : reg_p88_w[12:11]; end
+				2'd3: begin quad_we = 1'b1; quad_next_w = reg_p88_w[82] ? (reg_p88_w[84:83] + 2'd1) : reg_p88_w[84:83]; end   // PH_REDUCE 3: N = the two bits above the fraction, rounded
 				default: ;
 			endcase
 

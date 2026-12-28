@@ -3245,7 +3245,8 @@ def assemble_uasm(uasm_path: Path) -> Tuple[List[int], List[int]]:
             st6_pc = p + 28
             st9_p = p + 30
             st10_p = p + 38
-            emit_jmp(base_pc, p, keep_f44=True, b_ov=patch175(b0, wa=0, wrf=0, wm=0, wea=0, web=0, rp=0, rq=0, mlo=4))
+            # the constants are read on port B only: C_TWO_PI_LO, port A's address, goes there now
+            emit_jmp(base_pc, p, keep_f44=True, mirror_rb=True, b_ov=patch175(b0, wa=0, wrf=0, wm=0, wea=0, web=0, rp=0, rq=0, mlo=4))
             emit_br(p + 0, 17, p + 8, imm_v=20, keep_f44=True)                     # ph_aux[9:8]==3 (oob) -> s0_oob
             emit_br(p + 1, 17, p + 5, imm_v=15, keep_f44=True)                     # ph_aux[7] (neg) -> neg_chk
             emit_br(p + 2, 17, p + 9, imm_v=21, keep_f44=True)                     # !neg, z2 -> s0_z2

@@ -2004,8 +2004,9 @@ module mc68030_top
 					spurious_iack_q <= dmem_berr;
 				end
 
-				// CIR Response latch
-				if ((uword.mem_op == MEM_CIR_RD) && (mar_out[4:0] == 5'h00)) begin
+				// CIR Response latch (by the CIR's register: while an operand is moved to
+				// memory MAR holds the memory address)
+				if ((uword.mem_op == MEM_CIR_RD) && (cir_reg5 == 5'h00)) begin
 					cir_resp_q <= dmem_rdata[15:0];
 				end
 
@@ -2126,6 +2127,11 @@ module mc68030_top
 						16'h00FF: begin
 							in_exc_q       <= 1'b0;
 							in_bus_fault_q <= 1'b0;
+							// MC68030UM §8.1.7: an instruction that did not execute (illegal, unimplemented,
+							// address error, ...) is not traced; the forced exceptions are in trace_after_exc_q
+							tr_t1_q        <= 1'b0;
+							tr_t0_q        <= 1'b0;
+							chg_flow_q     <= 1'b0;
 							if (trace_after_exc_q) begin
 								trace_pend_q      <= 1'b1;
 								trace_after_exc_q <= 1'b0;

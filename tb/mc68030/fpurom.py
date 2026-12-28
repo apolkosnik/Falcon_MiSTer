@@ -40,6 +40,11 @@ for x in V:
     for n, (op, f, u) in MO.items():
         if n in ("etox", "sin", "cos", "atan") and x not in SMALL: continue
         ld(2, abs(x) if n in ("sqrt", "logn") else x); rr(2, 3, op); st(3, "%s %r" % (n, x), f(x), u)
+# arguments from 2^20 up take the reduction by 2/pi in 228 bits (PH_REDUCE)
+for x in (1048576.0, -1048577.5, 1e7, 1e10, -1e10, 123456789012.0, 2.0 ** 40 + 1, 1e15, -2.0 ** 62, 2.0 ** 63, 1e22):
+    for n in ("sin", "cos"):
+        op, f, u = MO[n]
+        ld(2, x); rr(2, 3, op); st(3, "%s %r" % (n, x), f(x), u)
 # integer conversion both ways
 for i in (0, 1, -1, 123456, -987654321):
     w(0x203C); l(i & 0xFFFFFFFF); w(0xF200, 0x4000 | 4 << 7); st(4, "int->fp %d" % i, float(i))

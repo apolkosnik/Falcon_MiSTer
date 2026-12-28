@@ -1891,8 +1891,11 @@ u_cp_mem_pd_wr_body:
     mem=MEM_CIR_RD, sz=SZ_DEC, wait=1, mdr=1, seq=SEQ_FAULT_FRAME, imm=0xC004
     a=SEL_MDR, b=SEL_MDR, sz=SZ_DEC, mem=MEM_WR_DATA, wait=1, seq=SEQ_FAULT_FRAME, imm=0xC004
     a=SEL_TMP2, b=SEL_FAULT_INFO, d=SEL_TMP2, eu=EU_ADD, seq=SEQ_FAULT_FRAME, imm=0xC008, cond=COND_CP_MORE, goto=u_cp_mem_pd_wr_loop
-    cond=COND_CIR_AGAIN, goto=u_cp_poll
+    cond=COND_CIR_AGAIN, goto=u_cp_mem_pd_wr_again
     au=AU_ADVANCE_IR, seq=SEQ_END_INST
+u_cp_mem_pd_wr_again:
+    # The operand's address (An, already decremented) for a mid-instruction frame
+    a=SEL_IR_AN_2_0, d=SEL_TMP2, eu=EU_PASS_A, cond=COND_ALWAYS, goto=u_cp_poll
 
 u_cp_exc:
     a=SEL_UIMM16_ZX, imm=0x0002, au=AU_LOAD_MAR_A

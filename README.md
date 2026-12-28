@@ -281,8 +281,7 @@ FALCON_BRINGUP=NO_DSP ./scripts/build.sh Falcon040   # without the DSP
 
 ## Not yet done
 
-- The MC68030 and MC68882: they run on a MiSTer, but FPUTEST.TOS has not been
-  run on them there.  At 16 MHz their
+- The MC68030: at 16 MHz its
   instruction prefetch is not Hatari's, so the clock counts of
   `docs/CPU_TIMING.md` are the AP68030's (`docs/MC68030.md`).
 - The Falcon 16 MHz CPU setting keeps Hatari's Falcon time, but its real
