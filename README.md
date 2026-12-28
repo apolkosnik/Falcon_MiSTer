@@ -22,7 +22,7 @@ Status: tested on hardware. In full-system simulation (Verilator, the real
 RTL, EmuTOS 1.4) the machine boots to the GEM desktop from floppy, IDE and
 SCSI disks, with keyboard and mouse input, matching Hatari's boot frame by
 frame.  With the AP68030 the complete core fits (92% of the logic) and meets
-timing at 32 MHz; with the MC68030 and MC68882 it also fits (FalconFPU: 87%)
+timing at 32 MHz; with the MC68030 and MC68882 it also fits (FalconFPU: 86%)
 and meets timing, and runs on a MiSTer (`docs/MC68030.md`).
 
 ## What is in the FPGA
