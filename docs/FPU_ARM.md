@@ -1,6 +1,7 @@
 # MC68882 FPU served by the ARM - design
 
-This is the FPU of the cores built with the AP68030, as those in `releases/`.
+This is the FPU of the cores built with the AP68030, those in `releases/` from
+before 20261227.
 The FalconFPU and TT030 projects now have the MC68882 in the FPGA instead and
 need none of this (`docs/MC68030.md`).
 

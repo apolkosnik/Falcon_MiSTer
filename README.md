@@ -23,7 +23,7 @@ RTL, EmuTOS 1.4) the machine boots to the GEM desktop from floppy, IDE and
 SCSI disks, with keyboard and mouse input, matching Hatari's boot frame by
 frame.  With the AP68030 the complete core fits (92% of the logic) and meets
 timing at 32 MHz; with the MC68030 and MC68882 it also fits (FalconFPU: 87%)
-and meets timing, but has not been run on a MiSTer yet (`docs/MC68030.md`).
+and meets timing, and runs on a MiSTer (`docs/MC68030.md`).
 
 ## What is in the FPGA
 
@@ -52,9 +52,9 @@ and meets timing, but has not been run on a MiSTer yet (`docs/MC68030.md`).
 
 ## Using it
 
-1. Copy `releases/Falcon_<date>.rbf` to `_Computer/` on the SD card.  (The cores
-   in `releases/` were built with the AP68030; there is none with the MC68030
-   yet, see Building.)
+1. Copy `releases/Falcon_<date>.rbf` to `_Computer/` on the SD card.  (Of the
+   68030 cores in `releases/`, `Falcon_20261227`, `FalconFPU_20261227` and `TT030_20261227` have
+   the MC68030, the earlier ones the AP68030.)
 2. TOS: put a 512 KB TOS 4.0x or EmuTOS image in `games/Falcon/boot.rom`
    (loaded at every start), or load one from the OSD ("Load TOS").  EmuTOS
    (`etos512*.img`) is free and boots from IDE and SCSI without a driver.
@@ -77,8 +77,8 @@ with any Main.
 `Falcon.qpf` has no FPU.  Test programs for the machine: `tools/fputest`
 (FPUTEST.TOS checks results, FPUBENCH.TOS measures speed).
 
-The FPU cores in `releases/` were built with the AP68030 and need a separate
-program for the FPU: see "Installing it" in `docs/FPU_ARM.md`.
+The FPU cores in `releases/` from before 20261227 have the AP68030 and need a
+separate program for the FPU: see "Installing it" in `docs/FPU_ARM.md`.
 
 ### Printer port
 
@@ -281,7 +281,8 @@ FALCON_BRINGUP=NO_DSP ./scripts/build.sh Falcon040   # without the DSP
 
 ## Not yet done
 
-- The MC68030 and MC68882: no run on a MiSTer yet.  At 16 MHz their
+- The MC68030 and MC68882: they run on a MiSTer, but FPUTEST.TOS has not been
+  run on them there.  At 16 MHz their
   instruction prefetch is not Hatari's, so the clock counts of
   `docs/CPU_TIMING.md` are the AP68030's (`docs/MC68030.md`).
 - The Falcon 16 MHz CPU setting keeps Hatari's Falcon time, but its real
