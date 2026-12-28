@@ -22,8 +22,8 @@ Status: tested on hardware. In full-system simulation (Verilator, the real
 RTL, EmuTOS 1.4) the machine boots to the GEM desktop from floppy, IDE and
 SCSI disks, with keyboard and mouse input, matching Hatari's boot frame by
 frame.  With the AP68030 the complete core fits (92% of the logic) and meets
-timing at 32 MHz; with the MC68030 and MC68882 it has been simulated only, not
-built with Quartus or run on a MiSTer (`docs/MC68030.md`).
+timing at 32 MHz; with the MC68030 and MC68882 it also fits (FalconFPU: 87%)
+and meets timing, but has not been run on a MiSTer yet (`docs/MC68030.md`).
 
 ## What is in the FPGA
 
@@ -281,9 +281,7 @@ FALCON_BRINGUP=NO_DSP ./scripts/build.sh Falcon040   # without the DSP
 
 ## Not yet done
 
-- The MC68030 and MC68882: no Quartus build and no run on a MiSTer yet.  They
-  are larger than the AP68030 they replaced, so `FalconFPU.qpf` may not fit
-  with the DSP (`FALCON_BRINGUP=NO_DSP` leaves it out).  At 16 MHz their
+- The MC68030 and MC68882: no run on a MiSTer yet.  At 16 MHz their
   instruction prefetch is not Hatari's, so the clock counts of
   `docs/CPU_TIMING.md` are the AP68030's (`docs/MC68030.md`).
 - The Falcon 16 MHz CPU setting keeps Hatari's Falcon time, but its real
