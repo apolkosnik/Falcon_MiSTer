@@ -53,8 +53,9 @@ and meets timing, and runs on a MiSTer (`docs/MC68030.md`).
 ## Using it
 
 1. Copy `releases/Falcon_<date>.rbf` to `_Computer/` on the SD card.  (Of the
-   68030 cores in `releases/`, `Falcon_20261227`, `FalconFPU_20261227` and `TT030_20261227` have
-   the MC68030, the earlier ones the AP68030.)
+   68030 cores in `releases/`, `Falcon_20261228`, `FalconFPU_20261228`,
+   `TT030_20261228b` and those of 20261227 have the MC68030, the earlier ones the
+   AP68030.)
 2. TOS: put a 512 KB TOS 4.0x or EmuTOS image in `games/Falcon/boot.rom`
    (loaded at every start), or load one from the OSD ("Load TOS").  EmuTOS
    (`etos512*.img`) is free and boots from IDE and SCSI without a driver.
