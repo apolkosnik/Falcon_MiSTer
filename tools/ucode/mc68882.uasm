@@ -609,7 +609,7 @@ u_bcd_pack_done:
 # ============================================================================
 u_sub_cordic_circ_rot:
 	# Input A = r in [0, pi/4]. Output: Z = cos(r), A = sin(r)
-	apu=CMP_TEST; imm=ABS_A_LT_2M9
+	apu=CMP_TEST; imm=ABS_A_LT_2M7
 	seq=BR; cond=AUX; target=u_circ_rot_taylor
 	asel=C_INV_KC; apu=CORDIC_INIT; imm=0
 	apu=LOAD_C_76; imm=A
@@ -624,12 +624,19 @@ u_circ_rot_loop:
 	apu=SET_EXC; imm=0x300
 	seq=RET
 u_circ_rot_taylor:
-	# |r| < 2^-9: sin(r) = r - r^3/6 + r^5/120, cos(r) = 1 - r^2/2 + r^4/24
+	# |r| < 2^-7: sin(r) = r - r^3/6 + r^5/120 - r^7/5040, cos(r) = sqrt(1 - sin(r)^2)
 	seq=CALL; target=u_sub_sq_zw
+	asel=C_INV5040
+	apu=LOAD_C_76; imm=1
+	exp=B_ADD; imm=-13
+	seq=CALL; target=u_sub_fmul
 	apu=LOAD_IMM_B; imm=INV120
+	seq=CALL; target=u_sub_fsub
+	apu=MOV; imm=W->B
 	seq=CALL; target=u_sub_fmul
 	apu=LOAD_IMM_B; imm=INV6
-	seq=CALL; target=u_sub_fsub
+	seq=CALL; target=u_sub_fadd
+	exp=A_NEG
 	apu=MOV; imm=W->B
 	seq=CALL; target=u_sub_fmul
 	apu=MOV; imm=Z->B
@@ -637,15 +644,12 @@ u_circ_rot_taylor:
 	apu=MOV; imm=Z->B
 	seq=CALL; target=u_sub_fadd
 	apu=MOV; imm=A->Z
-	apu=MOV; imm=W->A
-	apu=LOAD_IMM_B; imm=INV24
+	apu=MOV; imm=A->B
 	seq=CALL; target=u_sub_fmul
-	apu=LOAD_IMM_B; imm=HALF
+	apu=MOV; imm=A->B
+	apu=LOAD_IMM_A; imm=ONE
 	seq=CALL; target=u_sub_fsub
-	apu=MOV; imm=W->B
-	seq=CALL; target=u_sub_fmul
-	apu=LOAD_IMM_B; imm=ONE
-	seq=CALL; target=u_sub_fadd
+	seq=CALL; target=u_sub_fsqrt
 	seq=JMP; target=u_rot_taylor_swap_ret
 
 u_sub_cordic_circ_vec:
@@ -678,7 +682,7 @@ u_circ_vec_taylor:
 
 u_sub_cordic_hyp_rot:
 	# Input A = r with |r| <= 0.35. Output: A = sinh(r), Z = cosh(r)
-	apu=CMP_TEST; imm=ABS_A_LT_2M9
+	apu=CMP_TEST; imm=ABS_A_LT_2M7
 	seq=BR; cond=AUX; target=u_hyp_rot_taylor
 	asel=C_INV_KH; apu=CORDIC_INIT; imm=2
 	apu=LOAD_C_76; imm=A
@@ -693,9 +697,15 @@ u_hyp_rot_loop:
 	apu=SET_EXC; imm=0x300
 	seq=RET
 u_hyp_rot_taylor:
-	# |r| < 2^-9: sinh(r) = r + r^3/6 + r^5/120, cosh(r) = 1 + r^2/2 + r^4/24
+	# |r| < 2^-7: sinh(r) = r + r^3/6 + r^5/120 + r^7/5040, cosh(r) = sqrt(1 + sinh(r)^2)
 	seq=CALL; target=u_sub_sq_zw
+	asel=C_INV5040
+	apu=LOAD_C_76; imm=1
+	exp=B_ADD; imm=-13
+	seq=CALL; target=u_sub_fmul
 	apu=LOAD_IMM_B; imm=INV120
+	seq=CALL; target=u_sub_fadd
+	apu=MOV; imm=W->B
 	seq=CALL; target=u_sub_fmul
 	apu=LOAD_IMM_B; imm=INV6
 	seq=CALL; target=u_sub_fadd
@@ -706,15 +716,12 @@ u_hyp_rot_taylor:
 	apu=MOV; imm=Z->B
 	seq=CALL; target=u_sub_fadd
 	apu=MOV; imm=A->Z
-	apu=MOV; imm=W->A
-	apu=LOAD_IMM_B; imm=INV24
+	apu=MOV; imm=A->B
 	seq=CALL; target=u_sub_fmul
-	apu=LOAD_IMM_B; imm=HALF
+	apu=MOV; imm=A->B
+	apu=LOAD_IMM_A; imm=ONE
 	seq=CALL; target=u_sub_fadd
-	apu=MOV; imm=W->B
-	seq=CALL; target=u_sub_fmul
-	apu=LOAD_IMM_B; imm=ONE
-	seq=CALL; target=u_sub_fadd
+	seq=CALL; target=u_sub_fsqrt
 	seq=JMP; target=u_rot_taylor_swap_ret
 
 u_sub_cordic_hyp_vec:
@@ -1132,37 +1139,35 @@ u_fetoxm1:
 	apu=MOV; imm=B->A
 	apu=CMP_TEST; imm=ABS_A_LE_035
 	seq=BR; cond=NOT_AUX; target=u_expm1_general
-	apu=CMP_TEST; imm=ABS_A_LT_2M11
-	seq=BR; cond=AUX; target=u_expm1_taylor
-	# 2^-11 <= |x| <= 0.35: e^x - 1 = (cosh(x) + sinh(x)) - 1 (>= 65 bits exact!)
+	# |x| <= 0.35: e^x - 1 = sinh(x) + sinh(x)^2 / (1 + cosh(x)): nothing cancels
 	seq=CALL; target=u_sub_cordic_hyp_rot
 	apu=MOV; imm=Z->B
-	seq=CALL; target=u_sub_fadd
-	apu=LOAD_IMM_B; imm=ONE
-	seq=CALL; target=u_sub_fsub
-	apu=SET_EXC; imm=0x300; seq=JMP; target=u_finish_fp
-u_expm1_taylor:
-	# |x| < 2^-11: Horner x + x^2*(1/2 + x*(1/6 + x*(1/24 + x*(1/120))))
 	apu=MOV; imm=A->Z
-	apu=LOAD_IMM_B; imm=INV120
-	seq=CALL; target=u_sub_fmul
-	apu=LOAD_IMM_B; imm=INV24
+	apu=LOAD_IMM_A; imm=ONE
 	seq=CALL; target=u_sub_fadd
-	apu=MOV; imm=Z->B
-	seq=CALL; target=u_sub_fmul
-	apu=LOAD_IMM_B; imm=INV6
-	seq=CALL; target=u_sub_fadd
-	apu=MOV; imm=Z->B
-	seq=CALL; target=u_sub_fmul
-	apu=LOAD_IMM_B; imm=HALF
-	seq=CALL; target=u_sub_fadd
-	apu=MOV; imm=Z->B
-	seq=CALL; target=u_sub_fmul
+	apu=MOV; imm=A->B
+	apu=MOV; imm=Z->A
+	seq=CALL; target=u_sub_fdiv
 	apu=MOV; imm=Z->B
 	seq=CALL; target=u_sub_fmul
 	apu=MOV; imm=Z->B
 	seq=CALL; target=u_sub_fadd
 	apu=SET_EXC; imm=0x300; seq=JMP; target=u_finish_fp
+	# not used: mc68882_apu.sv knows the addresses of some words after this one
+	seq=RET
+	seq=RET
+	seq=RET
+	seq=RET
+	seq=RET
+	seq=RET
+	seq=RET
+	seq=RET
+	seq=RET
+	seq=RET
+	seq=RET
+	seq=RET
+	seq=RET
+	seq=RET
 u_expm1_general:
 	apu=CMP_TEST; imm=ABS_B_GT_11400
 	seq=BR; cond=AUX; target=u_expm1_huge

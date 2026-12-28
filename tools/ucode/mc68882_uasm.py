@@ -88,6 +88,7 @@ DYN_SELS: Dict[str, int] = {
     "C_CW_LN2_0": 114,
     "C_CW_LN2_1": 115,
     "C_CW_LN2_2": 116,
+    "C_INV5040": 117,
 }
 
 APU_OPS: Dict[str, int] = {
@@ -468,6 +469,9 @@ def build_const_rom() -> Tuple[List[int], List[Tuple[int, int, int]]]:
             rom[rn_slots[rn_idx]] = (exp15 << 64) | m_rn
             rn_idx += 1
         fmovecr_gs.append((off, g, s))
+
+    # 117: 1/5040 = C_INV5040 * 2^-13 (mantissa 1.625, the last term of the short sine series)
+    rom[117] = ((1 << 88) + 2520) // 5040
 
     # Fixed-point 2.77 CORDIC tables (1.0 == 1 << 77)
     scale77 = Decimal(1 << 77)

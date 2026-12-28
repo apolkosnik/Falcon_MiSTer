@@ -45,6 +45,12 @@ for x in (1048576.0, -1048577.5, 1e7, 1e10, -1e10, 123456789012.0, 2.0 ** 40 + 1
     for n in ("sin", "cos"):
         op, f, u = MO[n]
         ld(2, x); rr(2, 3, op); st(3, "%s %r" % (n, x), f(x), u)
+# small arguments: the short series and e^x - 1 without cancellation, exact to 1 unit
+MO.update({"etoxm1": (0x08, math.expm1, 1), "sinh": (0x02, math.sinh, 1), "tanh": (0x09, math.tanh, 1), "cosh": (0x19, math.cosh, 1)})
+for x in (-0.0018988754524761954, 0.0009469181822890224, 0.0005191246282304536, -0.0078, 0.00781251, 0.3, -1e-9):
+    for n in ("etoxm1", "sinh", "tanh", "cosh", "sin", "cos"):
+        op, f, u = MO[n]
+        ld(2, x); rr(2, 3, op); st(3, "%s %r" % (n, x), f(x), u)
 # integer conversion both ways
 for i in (0, 1, -1, 123456, -987654321):
     w(0x203C); l(i & 0xFFFFFFFF); w(0xF200, 0x4000 | 4 << 7); st(4, "int->fp %d" % i, float(i))
