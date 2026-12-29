@@ -1129,7 +1129,9 @@ module mc68030_top
 	wire sync_mmu_fault    = dmem_active && !dmem_no_atc && !lu_need_walk && (lu_fault_berr || lu_fault_wp);
 	wire sync_dmem_berr    = dmem_active && !dmem_is_phys && (eff_mem_op != MEM_IACK) &&
 	                         !cir_init_step && dmem_ready && dmem_berr;
-	wire sync_held_wpb_flt = uword_dmem_req && late_fault_valid && !in_bus_fault_q;
+	// A held write-buffer fault is also taken by an instruction waiting for extension words:
+	// the BIU fetches nothing while the fault is pending, so those words never arrive.
+	wire sync_held_wpb_flt = (uword_dmem_req || ext_stall) && late_fault_valid && !in_bus_fault_q;
 	wire sync_ext_fault    = !in_bus_fault_q &&
 	                         ((need_ext16_now && (pipe_stage_c_fault || pipe_ext_flt_latched)) ||
 	                          (need_ext32_now && (pipe_stage_c_fault || pipe_stage_b_fault || pipe_ext_flt_latched)));
@@ -1154,7 +1156,7 @@ module mc68030_top
 	wire irq_wait_wpb_stall = at_boundary_ready && !late_fault_valid && !trace_pend_q &&
 	                          irq_pend_unmasked && !wpb_empty;
 
-	wire stall_seq = halted_q || ext_stall || (mem_stall && !sync_mmu_fault && !sync_held_wpb_flt) ||
+	wire stall_seq = halted_q || (ext_stall && !sync_held_wpb_flt) || (mem_stall && !sync_mmu_fault && !sync_held_wpb_flt) ||
 	                 eu_busy || wpb_drain_stall || reset_stall || stop_stall || irq_wait_wpb_stall;
 
 	// Fast pipe/redirect enable: AU_LOAD_PC_A / AU_ADVANCE_IR / AU_CONSUME_EXT* / AU_DISP16 / AU_PC_DISP16 / AU_BRIEF_IDX
