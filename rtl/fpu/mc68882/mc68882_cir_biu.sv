@@ -617,7 +617,8 @@ module mc68882_cir_biu
 	wire cir_rest_rd_w     = rd_stb_w && (cpu_addr[4:1] == 4'h3);
 	wire cir_op_rd_w       = rd_stb_w && cir_op_addr_w;
 	wire wr_op_w           = wr_stb_w && cir_op_addr_w;
-	wire frest_null_w      = wr_stb_w && (cpu_addr[4:1] == 4'h3) && (bus_wdata16_w == FMT_NULL);
+	// format code $00 is the null (reset) frame whatever its length byte
+	wire frest_null_w      = wr_stb_w && (cpu_addr[4:1] == 4'h3) && (bus_wdata16_w[15:8] == FMT_NULL[15:8]);
 	wire fsave_wait3_w        = (fsave_mode_q == FSAVE_BUSY) && fsave_use_snap_k && !fsave_is_end_k;
 	assign snap_rd_en         = cir_op_rd_w && fsave_wait3_w;
 	wire [1:0] fsave_wait_target_w = fsave_wait3_w ? 2'd3 : 2'd1;
@@ -905,7 +906,7 @@ module mc68882_cir_biu
 	wire        cir_rest_idle_hdr_w  = (bus_wdata16_w == (FPU_MODEL ? FMT_IDLE_882 : FMT_IDLE_881));
 	wire        cir_rest_busy_hdr_w  = (bus_wdata16_w == (FPU_MODEL ? FMT_BUSY_882 : FMT_BUSY_881));
 	wire        cir_rest_valid_hdr_w = cir_rest_wr_w &&
-	                                   ((bus_wdata16_w == FMT_NULL) || cir_rest_idle_hdr_w || cir_rest_busy_hdr_w);
+	                                   ((bus_wdata16_w[15:8] == FMT_NULL[15:8]) || cir_rest_idle_hdr_w || cir_rest_busy_hdr_w);
 	wire        movem_out_last_rd_w  = cir_op_rd_w &&
 	                                   (fsave_mode_q == FSAVE_NONE) && (biu_state_q == BIU_MOVEM_OUT) && (movem_word_idx_q == 2'd2);
 	wire        xfer_out_step_rd_w   = cir_op_rd_w &&
