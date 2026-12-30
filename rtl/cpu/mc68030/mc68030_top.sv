@@ -129,6 +129,7 @@ module mc68030_top
 	// PMMU table-walk transparent datapath shadow
 	logic        walk_save_dmem_q, walk_save_rmw_q, walk_save_df_rerun_q, walk_save_cross_p2_q;
 	logic  [1:0] walk_save_siz_q;
+	logic        walk_save_bf_q, flt_bf_q;
 	logic  [3:0] walk_save_fcrw_q;
 	logic [31:0] walk_save_mar_q;
 
@@ -223,6 +224,8 @@ module mc68030_top
 		walk_save_df_rerun_q = 1'b0;
 		walk_save_cross_p2_q = 1'b0;
 		walk_save_siz_q   = 2'd0;
+		walk_save_bf_q    = 1'b0;
+		flt_bf_q          = 1'b0;
 		walk_save_fcrw_q  = 4'd0;
 		walk_save_mar_q   = 32'd0;
 		cross_p2_q        = 1'b0;
@@ -631,10 +634,10 @@ module mc68030_top
 			5'd2:  fmt_frame_word = flt_fa_q;
 			5'd3:  fmt_frame_word = (uword.imm16 == 16'hA001) ? 32'd0 : flt_mar_q;
 			5'd4:  fmt_frame_word = flt_dob_q;
-			5'd5:  fmt_frame_word = (uword.imm16 == 16'hA001) ? 32'd0 : au_latched_q;
+			5'd5:  fmt_frame_word = (uword.imm16 == 16'hA001) ? 32'd0 : (flt_bf_q ? bf_off_q : au_latched_q);
 			5'd6:  fmt_frame_word = flt_upc_state_q[31:0];
 			5'd7:  fmt_frame_word = flt_baddr_q;
-			5'd8:  fmt_frame_word = {flt_kind_q, flt_part_q[24], tr_t1_q, tr_t0_q, chg_flow_q, uflags_q, 1'b0, 4'h0, flt_upc_state_q[47:32]};
+			5'd8:  fmt_frame_word = {flt_kind_q, flt_part_q[24], tr_t1_q, tr_t0_q, chg_flow_q, uflags_q, flt_bf_q, 4'h0, flt_upc_state_q[47:32]};
 			5'd9:  fmt_frame_word = mdr_q;
 			5'd10: fmt_frame_word = {3'd0, bf_w_q, flt_part_q[23:0]};
 			5'd11: fmt_frame_word = {ir_q, ctrl_ext_q};
@@ -846,9 +849,46 @@ module mc68030_top
 	wire [4:0]  cir_reg5      = is_cp_sz_ovr ? 5'h10 : mar_out[4:0];
 	wire [31:0] cir_full_addr = {12'd0, 4'h2, ir_q[11:9], 8'd0, cir_reg5};
 	wire [31:0] eff_dmem_la   = dmem_is_cir ? cir_full_addr : mar_out;
-	wire [31:0] eff_dmem_wdata= df_rerun_active ? flt_dob_q : mem_wdata_bus;
+
+	// A bit field in memory touches only the bytes it spans: 1 to 3 instead of the long the microcode
+	// asks for (0x319 reads it, 0x321 writes it back; a field of 25 bits or more keeps the long, and
+	// the fifth byte its own cycle at 0x31E / 0x326).  The field stays left-justified in MDR, as the
+	// EU expects.  A fault in one of these accesses is marked in the frame (flt_bf_q), which then
+	// carries the bit offset in place of the AU latch, dead by then: the handler's own bit-field
+	// instructions would otherwise leave theirs behind for the resumed one.
+	localparam logic [10:0] UPC_BF_MEM_RD = 11'h319, UPC_BF_MEM_WR = 11'h321,
+	                        UPC_BF_MEM_RD5 = 11'h31E, UPC_BF_MEM_WR5 = 11'h326;
+	wire       bf_acc       = ((upc_cur == UPC_BF_MEM_RD)  || (upc_cur == UPC_BF_MEM_WR) ||
+	                           (upc_cur == UPC_BF_MEM_RD5) || (upc_cur == UPC_BF_MEM_WR5)) && !in_pmmu_walk;
+	wire [5:0] bf_span_bits = {3'd0, bf_off_q[2:0]} + ((bf_w_q == 5'd0) ? 6'd32 : {1'b0, bf_w_q});
+	wire [1:0] bf_span_n    = (bf_span_bits > 6'd24) ? 2'd0 :
+	                          (bf_span_bits > 6'd16) ? 2'd3 :
+	                          (bf_span_bits > 6'd8)  ? 2'd2 : 2'd1;
+	wire       bf_trim      = ((upc_cur == UPC_BF_MEM_RD) || (upc_cur == UPC_BF_MEM_WR)) &&
+	                          !df_rerun_active && !in_pmmu_walk && (bf_span_n != 2'd0);
+	wire [1:0] bf_trim_n    = bf_trim ? bf_span_n : 2'd0;
+	function automatic logic [31:0] bf_left(input logic [31:0] d, input logic [1:0] n);
+		case (n)
+			2'd1:    return {d[7:0],  24'd0};
+			2'd2:    return {d[15:0], 16'd0};
+			2'd3:    return {d[23:0], 8'd0};
+			default: return d;
+		endcase
+	endfunction
+	function automatic logic [31:0] bf_right(input logic [31:0] d, input logic [1:0] n);
+		case (n)
+			2'd1:    return {24'd0, d[31:24]};
+			2'd2:    return {16'd0, d[31:16]};
+			2'd3:    return {8'd0,  d[31:8]};
+			default: return d;
+		endcase
+	endfunction
+	wire [31:0] eff_dmem_wdata= df_rerun_active ? flt_dob_q : bf_right(mem_wdata_bus, bf_trim_n);
 	op_size_t   eff_dmem_size;
-	assign eff_dmem_size = df_rerun_active ? df_rerun_sz : eff_size;
+	assign eff_dmem_size = df_rerun_active       ? df_rerun_sz :
+	                       (bf_trim_n == 2'd1)   ? SZ_BYTE     :
+	                       (bf_trim_n == 2'd2)   ? SZ_WORD     :
+	                       (bf_trim_n == 2'd3)   ? SZ_DEC      : eff_size;
 
 	// Cross-256B unaligned split decode (same-256B splits stay in cache_biu fast path)
 	wire [2:0] d_op_bytes = (eff_mem_op == MEM_IACK)   ? 3'd1 :
@@ -907,9 +947,9 @@ module mc68030_top
 	                            (d_p2_size == SZ_WORD) ? 2'b10 :
 	                            (d_p2_size == SZ_DEC)  ? 2'b11 : 2'b00;
 	wire [1:0] fault_siz_enc  = (d_cross_256b && cross_p2_q) ? d_p2_siz_enc : cur_siz_enc;
-	wire [31:0] eff_dmem_rdata = (cross_p2_q && d_cross_256b && !dmem_berr)
+	wire [31:0] eff_dmem_rdata = bf_left((cross_p2_q && d_cross_256b && !dmem_berr)
 	                           ? merge_rerun_read(cross_p1_data_q, dmem_rdata[23:0], d_p2_siz_enc)
-	                           : dmem_rdata;
+	                           : dmem_rdata, bf_trim_n);
 
 	// PMMU register selector & FC argument
 	logic [2:0] eff_pmmu_reg_sel;
@@ -1909,12 +1949,13 @@ module mc68030_top
 				walk_save_df_rerun_q <= df_rerun_active;
 				walk_save_cross_p2_q <= cross_p2_q;
 				walk_save_siz_q      <= fault_siz_enc;
+				if (!df_rerun_active) walk_save_bf_q <= bf_acc;
 				walk_save_fcrw_q     <= {dmem_active ? dmem_fc_sel : ifetch_fc,
 				                         dmem_active ? !dmem_is_rw : 1'b0};
 				walk_save_mar_q      <= mar_out;
 				if (!in_bus_fault_q) begin
 					flt_dob_q <= (dmem_active && !dmem_is_rw)
-					           ? (cross_p2_q ? cross_p2_wdata : (df_rerun_active ? flt_dob_q : mem_wdata_no_fmt))
+					           ? (cross_p2_q ? cross_p2_wdata : (df_rerun_active ? flt_dob_q : bf_right(mem_wdata_no_fmt, bf_trim_n)))
 					           : 32'd0;
 				end
 			end else if (walk_exit_fault) begin
@@ -1934,6 +1975,7 @@ module mc68030_top
 				                     seq_walk_ret_depth,
 				                     11'd0, upc_save_state[32:11]};
 				flt_mar_q        <= walk_save_mar_q;
+				if (!walk_save_df_rerun_q) flt_bf_q <= walk_save_dmem_q && walk_save_bf_q;
 				flt_sc_q         <= pipe_stage_c;
 				flt_sb_q         <= pipe_stage_b;
 				flt_baddr_q      <= pipe_stage_b_addr;
@@ -1985,9 +2027,9 @@ module mc68030_top
 					df_rerun_act_q <= 1'b0;
 					if (flt_ssw_q[6]) begin
 						if (flt_ssw_q[8]) begin
-							mdr_q <= flt_part_q[24]
+							mdr_q <= bf_left(flt_part_q[24]
 							       ? merge_rerun_read(flt_part_q[23:0], eff_dmem_rdata[23:0], flt_ssw_q[5:4])
-							       : eff_dmem_rdata;
+							       : eff_dmem_rdata, flt_bf_q ? bf_span_n : 2'd0);
 						end
 						if (!b1ff_is_restart && (flt_kind_q == FLT_SYNC_RD))
 							rte_mdr_ready_q <= 1'b1;
@@ -2184,6 +2226,8 @@ module mc68030_top
 												flt_part_q[24]                 <= eff_dmem_rdata[28];
 												{tr_t1_q, tr_t0_q, chg_flow_q} <= eff_dmem_rdata[27:25];
 												uflags_q                       <= eff_dmem_rdata[24:21];
+												flt_bf_q                       <= eff_dmem_rdata[20];
+												if (eff_dmem_rdata[20]) bf_off_q <= au_latched_q;   // word 5, read just before
 												flt_ver_err_q                  <= (eff_dmem_rdata[19:16] != 4'h0);
 												flt_upc_state_q[47:32]         <= eff_dmem_rdata[15:0];
 											end
@@ -2276,6 +2320,7 @@ module mc68030_top
 					flt_fa_q       <= 32'd0;
 					flt_dob_q      <= 32'd0;
 					flt_kind_q     <= FLT_BOUNDARY;
+					flt_bf_q       <= 1'b0;
 					trace_pend_q   <= 1'b0;
 				end else if (cir_init_berr || pmmu_ill_trap || movec_ill_trap) begin
 					in_exc_q <= 1'b1;
@@ -2290,6 +2335,7 @@ module mc68030_top
 					exc_pc_q        <= inst_pc_q;
 					flt_upc_state_q <= upc_save_state;
 					flt_mar_q       <= mar_out;
+					if (!is_df_rerun && !df_rerun_active) flt_bf_q <= bf_acc && dmem_active;
 					flt_sc_q        <= pipe_stage_c;
 					flt_sb_q        <= pipe_stage_b;
 					flt_baddr_q     <= pipe_stage_b_addr;
@@ -2351,6 +2397,7 @@ module mc68030_top
 					flt_sb_q       <= pipe_stage_b;
 					flt_baddr_q    <= pipe_stage_b_addr;
 					flt_kind_q     <= FLT_BOUNDARY;
+					flt_bf_q       <= 1'b0;
 				end else if (bnd_trace_trap) begin
 					in_exc_q     <= 1'b1;
 					trace_pend_q <= 1'b0;
@@ -2377,6 +2424,7 @@ module mc68030_top
 					flt_baddr_q    <= bnd_flt_baddr_plus2;
 					flt_ssw_q      <= {1'b1, 1'b0, 1'b1, 1'b1, 3'b000, 1'b0, 1'b0, 1'b1, 2'b00, 1'b0, prog_fc_cur};
 					flt_kind_q     <= FLT_BOUNDARY;
+					flt_bf_q       <= 1'b0;
 				end else if (bnd_priv_trap) begin
 					in_exc_q  <= 1'b1;
 					ir_q      <= pipe_ir;
